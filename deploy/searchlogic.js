@@ -48,6 +48,23 @@ var DEFAULT_BRANDS = {
 var QUARK_BANNED = false;   /* v0.27.16 解禁；要临时关停改回 true */
 
 /* ---------------- 集数解析 ---------------- */
+/* Muse 2026-12-25《新聊斋》实测：「已更十六集」115 包内含 1-16 全集 2160p，
+ * 旧规则不认中文数字集号，覆盖被判 0，1-6 集明明有 115 直存却看不见。 */
+function cnEpisodeNum(s) {
+  var d = { '零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+  s = String(s || '');
+  if (!s) return 0;
+  var n = 0, cur = 0;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s[i];
+    if (d[ch] != null) cur = d[ch];
+    else if (ch === '十') { n += (cur || 1) * 10; cur = 0; }
+    else if (ch === '百') { n += (cur || 1) * 100; cur = 0; }
+    else return 0;
+  }
+  return n + cur;
+}
+
 /** 从标题里抽季/集信息。抽不出来就返回全 0，绝不猜。 */
 function parseEpisode(title) {
   var t = str(title);
@@ -67,6 +84,17 @@ function parseEpisode(title) {
     /* v0.22.2：无「第」字数字范围（盘源实测「1-40集」旧规则漏识别）。
      * 1-3 位 + 「集」字锚定，4 位年份自动排除。 */
     out.from = +m[1]; out.to = +m[2];
+  } else if ((m = /(?:已更|更新至|更至|更到|更新|更)\s*([一二两三四五六七八九十百]{1,5})\s*集/.exec(t)) && cnEpisodeNum(m[1]) > 0) {
+    out.from = 1; out.to = cnEpisodeNum(m[1]); out.ongoing = true;
+  } else if ((m = /(?:全|共)\s*([一二两三四五六七八九十百]{1,5})\s*集/.exec(t)) && cnEpisodeNum(m[1]) > 0) {
+    out.total = cnEpisodeNum(m[1]); out.from = 1; out.to = out.total;
+  } else if ((m = /第\s*([一二两三四五六七八九十百]{1,5})\s*集/.exec(t)) && cnEpisodeNum(m[1]) > 0) {
+    out.from = cnEpisodeNum(m[1]); out.to = out.from;
+  } else if ((m = /(?:已更|更新至|更至|更到|更新|更)\s*[-—]?\s*第\s*(\d{1,3})\s*集/.exec(t))) {
+    out.from = 1; out.to = +m[1]; out.ongoing = true;
+  } else if ((m = /(?:已更|更新至|更至|更到|更新|更)\s*EP?\s*(\d{1,3})\b/i.exec(t))) {
+    /* 「更新EP22」=更到22集，不是单集22 */
+    out.from = 1; out.to = +m[1]; out.ongoing = true;
   } else if ((m = /更新至\s*(\d{1,3})\s*集/.exec(t))) {
     out.from = 1; out.to = +m[1]; out.ongoing = true;
   } else if ((m = /(?:更至|更到)\s*(\d{1,3})\s*集/.exec(t))) {
