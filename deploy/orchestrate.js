@@ -263,6 +263,15 @@ function orderForSweep(items) {
     };
   });
   list.sort(function (a, b) {
+    /* Muse 2026-12-25：已探盘确认的 115 直存整包优先于磁力离线——磁力标题
+     * 质量档再高也是未验证的离线任务（实测只下 3.89% 就标成功、反复死循环），
+     * 115 同盘秒传且文件清单已验证。115 非 4K（tier<1）不享此优先，4K 闸照旧。 */
+    var aMag = a.drive === 'magnet' || a.drive === 'ed2k';
+    var bMag = b.drive === 'magnet' || b.drive === 'ed2k';
+    var a115h = a.drive === '115' && a.quality.known && a.quality.tier >= 1;
+    var b115h = b.drive === '115' && b.quality.known && b.quality.tier >= 1;
+    if (a115h && bMag) return -1;
+    if (b115h && aMag) return 1;
     var qc = compareQuality(a.quality, b.quality);
     if (qc) return qc;
     var ra = rankOfDrive(a.drive), rb = rankOfDrive(b.drive);

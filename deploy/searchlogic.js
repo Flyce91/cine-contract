@@ -217,6 +217,11 @@ function qualityProfile(c, kind) {
       ? (size <= 2 ? 0 : size <= 4 ? 1 : size <= 6.5 ? 2 : 3)
       : (size <= 4 ? 0 : size <= 12 ? 1 : size <= 25 ? 2 : 3);
   }
+  /* Muse 2026-12-25 傻瓜式默认最高质量：原盘/REMUX 标记抬档，
+   * 同档再按单集均体积/码率比大小（80G 原盘 > 20G 原盘 > 2160p 压制）。 */
+  if (/(remux|原盘|蓝光原盘|bdremux|uhd\s*blu-?ray)/i.test(label)) {
+    tier = Math.max(tier, size > 0 ? 3 : 2);
+  }
   if (bitrate > 0) {
     var bitrateTier = bitrate < 8 ? 0 : bitrate <= 14 ? 1 : bitrate <= 22 ? 2 : 3;
     tier = Math.max(tier, bitrateTier);

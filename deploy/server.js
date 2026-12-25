@@ -3092,9 +3092,30 @@ function runQualityGuard(ctx) {
     return Promise.resolve({ ok: null, code: 'QUALITY_CD2_MISSING', checked: 0,
       message: 'CloudDrive2 的 115 挂载不可见：' + (cd2Root || '未配置') });
   }
+  /* Muse 2026-12-25 傻瓜式：文件名明写 2160p/4K/UHD 直接判 4K 通过，
+   * ffprobe 只是辅助；探不到（CD2 缓存延迟）绝不抛给用户待确认。 */
+  var named4k = [], restMatched = [];
+  matched.forEach(function (it) {
+    var nm = str(it.name);
+    var candLabel = str(ctx.candidate && (ctx.candidate.resolution || '')) + ' ' + titleG;
+    if ((/(2160p|3840|4k|uhd)/i.test(nm) || (/(2160p|4k|uhd)/i.test(candLabel) && Number(it.sizeBytes) >= 2 * 1073741824))
+      && !/(1080p|720p|480p)/i.test(nm)) named4k.push(it);
+    else restMatched.push(it);
+  });
+  var namedResults = named4k.map(function (it) {
+    return { name: str(it.name), ep: epOf(it.name), ok: true, status: '4k',
+      resolution: '2160p', method: 'filename', id: str(it.id || it.fid),
+      sizeBytes: Number(it.sizeBytes) || 0 };
+  });
+  if (!restMatched.length) {
+    return Promise.resolve({ ok: true, code: '', pending: false,
+      checked: namedResults.length, results: namedResults, unknown: [],
+      fingerprint: fpG, title: titleG, plan: planG });
+  }
+  matched = restMatched;
   var tgt = str(ctx.targetDir || '').replace(/^\/+|\/+$/g, '');
   var dirFull = path.join(cd2Root, tgt);
-  var results = [];
+  var results = namedResults.slice();
   function localReady(full) {
     try {
       var stL = fs.statSync(full);
@@ -3250,10 +3271,21 @@ function processQualityPendingQueueOnce() {
   var stP = loadState();
   var all = Array.isArray(stP.qualityPending) ? stP.qualityPending : [];
   if (!all.length) return Promise.resolve({ checked: 0, resolved: 0 });
+  /* Muse 2026-12-25：订阅已删的待确认是孤儿，直接清掉不吓用户 */
+  var liveSubIds = {};
+  (stP.subscriptions || []).forEach(function (x) { liveSubIds[str(x.id)] = 1; });
+  if (all.some(function (p) { return p && p.subId && !liveSubIds[str(p.subId)]; })) {
+    return mutateState(function (st) {
+      st.qualityPending = (st.qualityPending || []).filter(function (p) {
+        return !(p && p.subId && !liveSubIds[str(p.subId)]);
+      });
+      return { checked: 0, resolved: 0, cleanedOrphans: true };
+    });
+  }
   var due = all.filter(function (p) {
     if (!p || !p.files || !p.files.length) return false;
     if (str(p.state) === 'missing') return false;
-    return !p.lastAt || (Date.now() - Date.parse(str(p.lastAt))) >= 4 * 60 * 1000;
+    return !p.lastAt || (Date.now() - Date.parse(str(p.lastAt))) >= 60 * 1000;
   }).slice(0, 10);
   if (!due.length) return Promise.resolve({ checked: 0, resolved: 0, waiting: all.length });
   var creds = credentialsMap();
@@ -3271,7 +3303,7 @@ function processQualityPendingQueueOnce() {
       /* 2C：读盘/删盘这些网络活都在 mutateState 外面做完，进 mutate 只按 key 改这一条 */
       return runQualityGuard({
         sink: '115', matched: matched, targetDir: str(p.targetDir), directoryId: str(p.directoryId),
-        client: client, candidate: { url: str(p.url) }
+        client: client, candidate: { url: str(p.url), title: str(p.title) }
       }).then(function (q) {
         return mutateState(function (st) {
           var item = (st.qualityPending || []).filter(function (x) { return str(x.key) === keyP; })[0];
@@ -3603,7 +3635,7 @@ function runSubscriptionSweepInner(opts) {
     /* v0.31.25：先对每轮少量 115/夸克分享做文件级预探盘，
      * 让真实单集体积参与选源排序；探盘结果会被后续落盘阶段复用。 */
     preProbeSelection: true,
-    preProbePerDrive: 3,
+    preProbePerDrive: 8, /* Muse 2026-12-25：多季整包逐季预探 */
     pickEpisodes: Logic.pickEpisodes,
     onlyNamesFor: Logic.onlyNamesFor,
     /* v0.21.3 夸克预检阈值：探盘阶段就能算出将转大小，超限候选直接跳过换源 */
@@ -4104,7 +4136,12 @@ function runSubscriptionSweepInner(opts) {
               && topF && topF.ok && !(topF.fileCount > 0));
             var prev = sub.reconcileAudit || {};
             var readOk = !!epsF && !emptyRead; /* top层读失败但主回读成功不算读盘失败 */
+            /* Muse 2026-12-25：盘面集数连续多轮不变且仍有缺口 = 落盘零进展 */
+            var diskCountNow = ((topF && topF.eps) || epsF || []).length;
+            var noProg = (prev && Number(prev.diskCount) === diskCountNow && authH > diskCountNow)
+              ? (Number(prev.noProgressRounds) || 0) + 1 : 0;
             var verdict = Subs.threeWayVerdict({
+              noProgressRounds: noProg,
               authorityTotal: authH, startEpisode: Number(sub.startEpisode) || 1,
               collected: sub.collected || [], diskEps: (topF && topF.eps) || epsF || [],
               shellEps: shellEpsF, duplicateEps: (topF && topF.duplicateEps) || [],
@@ -4121,7 +4158,7 @@ function runSubscriptionSweepInner(opts) {
               now: Date.now()
             });
             var auditRec = Object.assign({}, verdict, {
-              at: now(),
+              at: now(), noProgressRounds: noProg,
               readFailStreak: readOk ? 0 : (Number(prev.readFailStreak) || 0) + 1,
               ambiguousStreak: ((topF && topF.ambiguous) || []).length
                 ? (Number(prev.ambiguousStreak) || 0) + 1 : 0,
@@ -4767,6 +4804,7 @@ function runSubscriptionSweepInner(opts) {
       var item = cloneSimple(a.candidate);
       if (Array.isArray(a.onlyNames) && a.onlyNames.length) item.onlyNames = a.onlyNames;
       if (Array.isArray(a.onlyEpisodes) && a.onlyEpisodes.length) item.onlyEpisodes = a.onlyEpisodes;
+      if (Array.isArray(a.seasonMap) && a.seasonMap.length) item.seasonMap = a.seasonMap;
       /* v0.27.0：一次性非4K豁免的候选，显式通知落盘层放行（save 层兜底闸默认拦非4K） */
       if (a.non4kGranted) item.allowNon4K = true;
       /* v0.22.5：每个候选带上订阅主盘，save 层落成后由 relay 搬到主盘（不再跳过非主盘候选） */
@@ -4815,7 +4853,10 @@ function runSubscriptionSweepInner(opts) {
        * 判断只认「回读到文件名」——files 为空说明 115 还在拉，不能下结论。 */
       try {
         saved.forEach(function (r) {
-          if (!r || !r.ok) return;
+          if (!r) return;
+          /* Muse 2026-12-25：RECENT_DUPLICATE 说明同一磁力一小时内已投过且没落地，
+           * 同样计入零落地尝试，避免「选中→跳过→再选中」循环。 */
+          if (!r.ok && str(r.code) !== 'RECENT_DUPLICATE') return;
           var c0 = r._candidate || {};
           var br0 = str(c0.drive || c0.brand).toLowerCase();
           if (br0 !== 'magnet' && br0 !== 'ed2k') return;
@@ -4826,7 +4867,28 @@ function runSubscriptionSweepInner(opts) {
           }
           if (!ih0) return;
           var files0 = Array.isArray(r.files) ? r.files : [];
-          if (!files0.length) return;
+          /* Muse 2026-12-25：磁力提交 ok 但回读零文件（离线只下百分之几就标成功）
+           * 以前直接 return 不记账，同一链接每轮被反复选中死循环。
+           * 现在记尝试次数，连续 2 次零落地拉黑 24 小时强制换源。 */
+          if (!files0.length) {
+            st2.magnetAttempts = st2.magnetAttempts || {};
+            var keyA = br0 + ':' + ih0;
+            var att = st2.magnetAttempts[keyA] || { count: 0 };
+            att.count = (Number(att.count) || 0) + 1;
+            att.at = now(); att.title = str(c0.title).slice(0, 80);
+            st2.magnetAttempts[keyA] = att;
+            if (att.count >= 2) {
+              st2.badSeeds = st2.badSeeds || {};
+              st2.badSeeds[keyA] = { at: now(), title: att.title, files: 0,
+                reason: '磁力连续 ' + att.count + ' 次提交零落地（离线未完成）' };
+              audit('SUB_BAD_SEED_MARK', '坏种子入黑名单 24 小时：' + att.title.slice(0, 40)
+                + '（连续 ' + att.count + ' 次提交、目标目录零文件，强制换源）', { id: r._subId, infoHash: ih0 });
+            } else {
+              audit('SUB_MAGNET_PENDING', '磁力提交后零落地第 ' + att.count + ' 次：'
+                + att.title.slice(0, 40) + '（再失败一次拉黑换源）', { id: r._subId, infoHash: ih0 });
+            }
+            return;
+          }
           var sub0 = map[r._subId];
           var have0 = {};
           ((sub0 && sub0.collected) || []).forEach(function (e) { have0[Number(e)] = 1; });
@@ -4849,6 +4911,7 @@ function runSubscriptionSweepInner(opts) {
           } else if (st2.badSeeds[key0]) {
             delete st2.badSeeds[key0];
           }
+          if (fresh0 && st2.magnetAttempts && st2.magnetAttempts[key0]) delete st2.magnetAttempts[key0];
         });
       } catch (eBS) {}
       /* v0.31.4（2026-12-14）：夸克容量满必须显式叫出来。
@@ -6235,6 +6298,9 @@ function autoCategoryParent(detail, input, existingSubs, state) {
 }
 function autoPrincipalDir(input, canon, detail, existingSubs, state) {
   var given = Subs.cleanDirInput(input.principalDir || input.targetDir || '');
+  /* Muse 2026-12-25：界面默认父目录「最近接收」/save 默认目录不是用户指定，
+   * 不能盖掉类别归类（美剧应落 TV/美剧，与现有订阅一致）。pinDir 时不走这里。 */
+  if (given && (given === '最近接收' || given === Subs.cleanDirInput(saveTargetDir(state)))) given = '';
   var leaf = autoDecoratedLeaf(canon.title, canon.year, canon.tmdbId);
   var plainKey = normTitleKey(canon.title);
   if (given) {
@@ -8332,10 +8398,55 @@ function subRecIdleNotify(key, detail) {
   return true;
 }
 
+/* Muse 2026-12-25 landingfix: OpenList 115 目录缓存会漏刚转存文件且 refresh 不生效，
+ * 对账时用 115 直连按路径逐级解析目录并合并条目，以真实盘面为准。 */
+function pan115ListByPath(absPath) {
+  var rel = String(absPath || '').replace(/^\/+/, '');
+  if (rel.indexOf('115local/') === 0) rel = rel.slice('115local/'.length);
+  else if (rel === '115local') rel = '';
+  else return Promise.resolve(null);
+  var cred = null;
+  try { cred = credentialsMap()['115']; } catch (e) {}
+  if (!cred) return Promise.resolve(null);
+  var client = Pan115.createClient(cred, { listLimit: 500 });
+  var parts = rel.split('/').filter(Boolean);
+  var cid = '0';
+  var chain = Promise.resolve();
+  parts.forEach(function (part) {
+    chain = chain.then(function () {
+      if (cid === null) return null;
+      return client.listItems(cid).then(function (items) {
+        var hit = (items || []).filter(function (i) { return i.isDir && i.name === part; })[0];
+        cid = hit ? String(hit.id) : null;
+        return null;
+      });
+    });
+  });
+  return chain.then(function () {
+    if (cid === null) return [];
+    return client.listItems(cid).then(function (items) {
+      return (items || []).map(function (i) {
+        return { name: i.name, is_dir: !!i.isDir, size: Number(i.sizeBytes) || 0 };
+      });
+    });
+  }).catch(function () { return null; });
+}
+
 function reconcileCollected(baseUrl, token, rootAbs, relDir, season, depth, excludeTitles, opts) {
   var abs = String(rootAbs || '').replace(/\/+$/, '') + '/' + String(relDir || '').replace(/^\/+/, '');
   /* refresh:true：对账必须看盘上此刻的真实文件，OpenList 目录缓存会漏刚转存的内容 */
-  return Promise.resolve(openlistListDir(baseUrl, token, abs)).then(function (d) {
+  return Promise.all([Promise.resolve(openlistListDir(baseUrl, token, abs)).catch(function () { return null; }), pan115ListByPath(abs)]).then(function (pair) {
+    var d = pair[0], direct115 = pair[1];
+    if (direct115) {
+      /* 115 直连可达时以直连为准：OpenList 缓存会保留已删目录的幽灵条目 */
+      var merged = {}, order = [];
+      direct115.forEach(function (c) {
+        if (!c || !c.name) return;
+        if (!merged[c.name]) { merged[c.name] = c; order.push(c.name); }
+        else if ((Number(c.size) || 0) > (Number(merged[c.name].size) || 0)) merged[c.name] = c;
+      });
+      d = { code: 200, data: { content: order.map(function (n) { return merged[n]; }), total: order.length } };
+    }
     if (!d || d.code !== 200) {
       /* v0.24.1（裁决8 约束1 配套）：目录还没建（方案 A 首轮）不是回读失败——
        * 必须判成「空账 0 集」，否则旧平铺账 146-165 会以「保留原账」名义赖着不走。
@@ -11569,6 +11680,39 @@ function route(req, res, u, p) {
       });
     }).catch(function (e) {
       return json(res, 500, { ok: false, error: str(e && e.message || e) });
+    });
+  }
+  /* Muse 2026-12-25：按名称清理网盘残留目录（自测前删记录用）。
+   * 只删指定父目录下名称完全匹配的项，必须 confirm:true，删后回读确认，审计留痕。
+   * 删除进 115 回收站，可恢复。 */
+  if (p === '/api/meta/remove-by-name' && method === 'POST') {
+    return readBody(req).then(function (bRm) {
+      if (!bRm || bRm.confirm !== true) return json(res, 400, { ok: false, error: '需要 confirm:true' });
+      var brandRm = str(bRm.brand || '115');
+      var parentRm = str(bRm.parentCid || '0');
+      var namesRm = (Array.isArray(bRm.names) ? bRm.names : []).map(str).filter(Boolean).slice(0, 20);
+      if (!namesRm.length) return json(res, 400, { ok: false, error: '给 names' });
+      var credRm = credentialsMap()[brandRm];
+      if (!credRm) return json(res, 400, { ok: false, error: '该盘未连接' });
+      var clientRm = Pan115.createClient(credRm, { listLimit: 200 });
+      return clientRm.listItems(parentRm).then(function (itemsRm) {
+        var hit = (itemsRm || []).filter(function (i) { return namesRm.indexOf(i.name) >= 0; });
+        if (!hit.length) return json(res, 200, { ok: true, removed: [], note: '父目录下无匹配项' });
+        /* 115 rb/delete 多 fid 逗号拼接会报「文件已删除」，逐个删 */
+        var rmChain = Promise.resolve();
+        hit.forEach(function (i) {
+          rmChain = rmChain.then(function () { return clientRm.removeItem(parentRm, [i.id]); });
+        });
+        return rmChain.then(function () {
+          return clientRm.listItems(parentRm).then(function (afterRm) {
+            var left = (afterRm || []).filter(function (i) { return namesRm.indexOf(i.name) >= 0; })
+              .map(function (i) { return i.name; });
+            audit('META_REMOVE_BY_NAME', '清理网盘残留：' + hit.map(function (i) { return i.name; }).join('、')
+              + (left.length ? '（回读仍剩 ' + left.join('、') + '）' : '（回读已删净）'), { brand: brandRm });
+            return json(res, 200, { ok: left.length === 0, removed: hit.map(function (i) { return i.name; }), left: left });
+          });
+        });
+      }).catch(function (e) { return json(res, 500, { ok: false, error: str(e && e.message || e) }); });
     });
   }
   /* 坏源黑名单管理：GET 列出（顺手 prune 过期），POST 移除单条/清空（手动复活）。 */

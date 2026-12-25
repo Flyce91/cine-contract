@@ -1162,7 +1162,7 @@ function inspectOne(sub, deps) {
       var maxCollected = collected.reduce(function (a, n) { return Number(n) > a ? Number(n) : a; }, 0);
       var win = Number(sub.window); if (!(win > 0)) win = 10;
       var cap = maxCollected > 0 ? maxCollected + win : 0;
-      var ceil = episodeCeiling(sub); if (cap > 0 && ceil > 0 && cap > ceil) cap = ceil;
+      var ceil = episodeCeiling(sub); if (ceil > 0) cap = ceil; else if (cap > 0 && ceil > 0 && cap > ceil) cap = ceil;
       if (cap > 0 && Number(range.from) > cap && (b === '115' || b === 'quark') && deps.probeShare) possible = targets.slice();
     }
     return possible;
@@ -1425,7 +1425,7 @@ function inspectOne(sub, deps) {
       var qqDirectPassed = [];
       /* v0.21.0 探盘补缺：每轮最多探 3 条活链的文件清单（防爬乱码目录里翻正片），
        * 探得到就 onlyNames 只转缺的集——整包标题「60集全」实收 48 集的教训固化成逻辑。 */
-      var probeBudget = 3;
+      var probeBudget = 8; /* Muse 2026-12-25：多季整包需逐季探盘，3 条不够四季 */
       var quarkBudget = 3;   // v0.22.6：夸克单独给探盘预算，保证 10GB 预检不被前面的候选吃掉
       /* v0.27.6：单轮下发动作上限，防止「历史大缺口」一次性打包成几十条转存把带宽/配额打穿。
        * 实测 2026-11-20：光阴之外 壳内 1-46 是 1080p 旧包（不计入账），4K 只到 48，
@@ -1433,6 +1433,11 @@ function inspectOne(sub, deps) {
        * 现在每部订阅每轮最多 6 集，超出的留给后面几轮按序补，追更新集不受影响（新集本来就只有 1-2 集）。 */
       var actionBudget = deps.maxActionsPerRound > 0 ? Number(deps.maxActionsPerRound) : 6;
       var epsAssigned = 0, capAudited = false;
+      /* Muse 2026-12-25：115 直存是同盘秒传、无带宽成本，单轮额度单独给足
+       * （覆盖全部缺集，上限 60）；磁力/夸克仍受 actionBudget 约束。
+       * 旧逻辑磁力先占满 6 集额度，115 整季包全被「单轮额度已满」挡住。 */
+      var epsAssigned115 = 0, epsAssignedOther = 0;
+      var budget115 = Math.max(actionBudget, Math.min(60, (Array.isArray(sub.missingEpisodes) ? sub.missingEpisodes.length : 0) || 60));
       /* v0.31.25：质量优先选源需要先知道分享里的真实文件大小。旧链路边探边占
        * 缺集，第一条 115 小包一旦占号，后面的高码率整季包永远没有比较机会。
        * 生产依赖显式打开有界预探盘；单测和外部调用未注入时保持旧行为。
@@ -1451,7 +1456,7 @@ function inspectOne(sub, deps) {
           if (!stgHold[pp] && collected.indexOf(pp) < 0) preProbeTarget.push(pp);
         }
       }
-      preProbeTarget = preProbeTarget.slice(0, Math.max(actionBudget * 3, 12));
+      preProbeTarget = preProbeTarget.slice(0, Math.max(actionBudget * 10, 60)); /* Muse 2026-12-25：预探盘目标覆盖全部缺集，否则后几季整包预探零命中 */
       function preProbePlan(x) {
         var c0 = x && x.c;
         var b0 = str(c0 && (c0.drive || c0.brand)).toLowerCase();
@@ -1551,9 +1556,13 @@ function inspectOne(sub, deps) {
       var win0 = Number(sub.window);
       if (!isFinite(win0) || win0 <= 0) win0 = 10;
       var capEp0 = maxC0 > 0 ? maxC0 + win0 : 0;
-      /* v0.29.22：窗口再大也不许越过已播上限（仙逆：maxC 被顶到 175 → 窗口 185）。 */
+      /* v0.29.22：窗口再大也不许越过已播上限（仙逆：maxC 被顶到 175 → 窗口 185）。
+       * Muse 2026-12-25 落盘修复：权威集数已知时天花板就是权威集数本身，
+       * 追更窗口（maxCollected+10）只用于权威未知时防追远期集；否则多季完结剧
+       * 在途集把 maxC 顶到 16 后窗口=26，21-30/31-40 整季包被误判超上限。 */
       var ceil0 = episodeCeiling(sub);
-      if (capEp0 > 0 && ceil0 > 0 && capEp0 > ceil0) capEp0 = ceil0;
+      if (ceil0 > 0) capEp0 = ceil0;
+      else if (capEp0 > 0 && ceil0 > 0 && capEp0 > ceil0) capEp0 = ceil0;
       var allocItems = cands.map(function (x, k) {
         var cover = 0;
         for (var n0 = x.range.from; n0 <= x.range.to; n0++) {
@@ -1725,9 +1734,12 @@ function inspectOne(sub, deps) {
           var win = Number(sub.window);
           if (!isFinite(win) || win <= 0) win = 10;
           var capEp = maxC > 0 ? maxC + win : 0;
-          /* v0.29.22：同一条天花板，作用在真正挑集的 tryEps 上。 */
+          /* v0.29.22：同一条天花板，作用在真正挑集的 tryEps 上。
+           * Muse 2026-12-25：权威已知时 cap=权威集数（seasonMap 换算后的连续编号），
+           * 窗口不再误伤后面的整季包。 */
           var ceilEp = episodeCeiling(sub);
-          if (capEp > 0 && ceilEp > 0 && capEp > ceilEp) capEp = ceilEp;
+          if (ceilEp > 0) capEp = ceilEp;
+          else if (capEp > 0 && ceilEp > 0 && capEp > ceilEp) capEp = ceilEp;
           var cutByCeil = 0;
           if (!probeOnly) {
             for (var n = range.from; n <= range.to; n++) {
@@ -1775,12 +1787,12 @@ function inspectOne(sub, deps) {
           }
           /* v0.27.6：本轮剩余预算不够就截断——按集号从小到大，剩下的交给下一轮。
              一个候选探盘后常常一次带回整段缺集（如 46 集整批 3.2GB 文件），不截断就是一次性打穿带宽。 */
-          var remain = actionBudget - epsAssigned;
+          var remain = brand === '115' ? (budget115 - epsAssigned115) : (actionBudget - epsAssignedOther);
           if (remain <= 0) {
             skipIt('单轮额度已满');
             if (deps.audit && !capAudited) {
               capAudited = true;
-              deps.audit('SUB_ACTION_CAP', '单轮动作已达上限 ' + actionBudget + ' 集，其余缺集留待下一轮（'
+              deps.audit('SUB_ACTION_CAP', '单轮动作已达上限（115 ' + budget115 + ' 集 / 其他 ' + actionBudget + ' 集），其余缺集留待下一轮（'
                 + sub.title + '）', { id: sub.id });
             }
             return;
@@ -2015,6 +2027,7 @@ function inspectOne(sub, deps) {
             }
             eps.forEach(function (n) { pending.push(n); collected.push(n); });
             epsAssigned += eps.length;
+            if (brand === '115') epsAssigned115 += eps.length; else epsAssignedOther += eps.length;
             fresh.push({ episode: eps[0], candidate: c, index: x.k, packed: packed, episodes: eps });
             var action = {
               subscriptionId: sub.id,
@@ -2038,6 +2051,9 @@ function inspectOne(sub, deps) {
               });
             }
             if (plan && plan.onlyEpisodes) action.onlyEpisodes = plan.onlyEpisodes;
+            /* Muse 2026-12-25：onlyEpisodes 是连续编号，落盘层选集必须拿到 seasonMap
+             * 才能把 S03E09 换算成 29；不传就 ONLY_NOMATCH 整季包转不进去。 */
+            if (Array.isArray(sub.seasonMap) && sub.seasonMap.length) action.seasonMap = sub.seasonMap.slice();
             /* 一次性豁免标记：落到 save 层时显式放行（save 层兜底闸默认拦非4K） */
             if (non4kGranted) action.non4kGranted = true;
             if (qqDirect) {
@@ -2941,6 +2957,11 @@ function threeWayVerdict(input) {
   var gapSince = Number(input.gapSinceMs) || 0;
   if (gapsNotInShell.length && gapSince && nowMs - gapSince > 72 * 3600 * 1000 && input.noSource) {
     reasons.push('gap_no_source_72h');
+  }
+  /* Muse 2026-12-25：连续多轮有缺口且盘面零进展（落盘死循环）必须进待办+推送，
+   * 不能像梦魇绝镇自测那样 4 轮 0 落盘还无声无息。 */
+  if (gapsNotInShell.length && (Number(input.noProgressRounds) || 0) >= 3) {
+    reasons.push('landing_no_progress_' + Number(input.noProgressRounds));
   }
   var status = 'consistent';
   if (smMismatch) status = 'seasonmap_mismatch';
