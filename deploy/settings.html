@@ -1,0 +1,1040 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<title>影契 · 设置</title>
+<style>
+:root{
+  --bg:#121212; --surface:#181818; --raised:#1f1f1f; --card:#252525;
+  --accent:#1ed760; --accent-hover:#3be477; --accent-press:#169c46;
+  --text:#fff; --muted:#b3b3b3; --soft:#cbcbcb; --faint:#8f8f8f;
+  --neg:#f3727f; --warn:#ffa42b; --info:#539df5;
+  --border:#4d4d4d; --border-soft:#7c7c7c; --divider:#2a2a2a;
+  --pill:9999px; --r:8px;
+  --shadow:rgba(0,0,0,.5) 0 8px 24px;
+  --font:"Inter","Circular","PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:var(--font);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button,input,select{font-family:inherit}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.01em}
+p{margin:0;color:var(--muted)}
+::selection{background:rgba(30,215,96,.3)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#3d3d3d;border-radius:6px;border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:#555}
+
+.shell{display:grid;grid-template-columns:264px 1fr;gap:8px;min-height:100vh;padding:8px}
+.sidebar{display:flex;flex-direction:column;gap:18px;background:var(--surface);
+  border-radius:var(--r);padding:20px 12px;position:sticky;top:8px;height:calc(100vh - 16px)}
+.brand{display:flex;align-items:center;gap:11px;padding:0 8px}
+.mark{width:34px;height:34px;flex:none;border-radius:50%;background:var(--accent);
+  display:grid;place-items:center;color:#121212;box-shadow:0 0 24px rgba(30,215,96,.28)}
+.brand-copy strong{display:block;font-size:15px;font-weight:700;letter-spacing:.2px}
+.brand-copy span{display:block;font-size:11px;color:var(--faint);letter-spacing:.4px;margin-top:1px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:6px;
+  color:var(--muted);font-weight:600;font-size:13.5px;transition:color .15s,background .15s}
+.nav a:hover{color:var(--text)}
+.nav a.on{color:var(--text);background:var(--raised)}
+.nav a.on svg{color:var(--accent)}
+.side-foot{margin-top:auto;padding:0 8px;font-size:11.5px;color:var(--faint);line-height:1.6}
+.side-foot a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.side-foot a:hover{color:var(--text)}
+
+main{min-width:0;background:linear-gradient(180deg,#1a1a1a 0%,#121212 300px);
+  border-radius:var(--r);padding:0 0 70px;overflow:hidden}
+.topbar{position:sticky;top:0;z-index:20;padding:20px 34px 14px;
+  background:linear-gradient(180deg,rgba(26,26,26,.97),rgba(26,26,26,.88));
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.topbar h1{font-size:26px;letter-spacing:-.6px}
+.topbar .sub{font-size:12.5px;color:var(--faint);margin-left:auto}
+.backbtn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;
+  border:1px solid rgba(255,255,255,.16);border-radius:50%;background:transparent;color:rgba(255,255,255,.72);
+  cursor:pointer;transition:color .15s,border-color .15s}
+.backbtn:hover{color:#fff;border-color:rgba(255,255,255,.6)}
+.wrap{padding:6px 34px 0;max-width:820px}
+
+.block{background:var(--surface);border-radius:var(--r);padding:20px 22px;margin-bottom:14px}
+.block > h2{font-size:15px;letter-spacing:-.2px;display:flex;align-items:center;gap:9px}
+.block > h2 svg{color:var(--accent);flex:none}
+.block > .desc{font-size:12.5px;color:var(--faint);margin:7px 0 16px;line-height:1.6}
+
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field:last-child{margin-bottom:0}
+.field label{font-size:12px;color:var(--soft);font-weight:600;letter-spacing:.2px}
+.field .hint{font-size:11.5px;color:var(--faint)}
+.input{height:40px;padding:0 13px;border-radius:4px;background:var(--raised);
+  border:1px solid #333;color:var(--text);font-size:13.5px;outline:0;width:100%;
+  transition:border-color .15s,background .15s}
+.input:focus{border-color:var(--border-soft);background:#262626}
+.input::placeholder{color:#6d6d6d}
+select.input{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:38px;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='3'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat:no-repeat;background-position:right 14px center}
+select.input option{background:#1e1e1e;color:#e8e8e8}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+.btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 22px;border:0;
+  border-radius:var(--pill);background:var(--accent);color:#121212;cursor:pointer;
+  font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;
+  transition:background .15s,transform .1s}
+.btn:hover{background:var(--accent-hover);transform:scale(1.03)}
+.btn:active{background:var(--accent-press);transform:scale(.99)}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn.ghost{background:transparent;border:1px solid var(--border-soft);color:var(--text)}
+.btn.ghost:hover{background:#fff;color:#121212;border-color:#fff;transform:scale(1.03)}
+.btn.sm{height:32px;padding:0 16px;font-size:11px}
+.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.actions .msg{font-size:12px;color:var(--faint)}
+.actions .msg.ok{color:var(--accent)}
+.actions .msg.bad{color:var(--neg)}
+
+.state{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 10px;
+  border-radius:var(--pill);background:rgba(255,255,255,.08);color:var(--soft)}
+.state.ok{background:rgba(30,215,96,.14);color:#7ee787}
+.state.no{background:rgba(243,114,127,.15);color:#ffa3ad}
+
+.cred{display:flex;align-items:center;gap:13px;padding:13px 0;border-bottom:1px solid var(--divider)}
+.cred:last-child{border-bottom:0;padding-bottom:0}
+.cred:first-of-type{padding-top:0}
+.cred .logo{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:800;background:var(--raised);color:var(--soft)}
+.cred .info{flex:1;min-width:0}
+.cred .nm{font-size:13.5px;font-weight:600}
+.cred .dt{font-size:11.5px;color:var(--faint);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.switch{display:flex;align-items:center;gap:12px;padding:12px 0}
+.switch .info{flex:1;min-width:0}
+.switch .nm{font-size:13px;font-weight:600}
+.switch .dt{font-size:11.5px;color:var(--faint);margin-top:2px;line-height:1.55}
+.tgl{width:44px;height:25px;border-radius:var(--pill);background:#3d3d3d;border:0;
+  position:relative;cursor:pointer;flex:none;transition:background .18s}
+.tgl::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;
+  background:#fff;transition:transform .18s}
+.tgl.on{background:var(--accent)}
+.tgl.on::after{transform:translateX(19px);background:#121212}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);z-index:80;
+  background:#fff;color:#121212;padding:12px 22px;border-radius:var(--pill);font-weight:700;
+  font-size:13px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:.24s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:var(--neg);color:#2a0b0f}
+
+@media(max-width:820px){
+  .shell{grid-template-columns:1fr;padding:0;gap:0;min-height:auto}
+  .sidebar{flex-direction:row;align-items:center;height:auto;position:static;border-radius:0;
+    padding:12px 14px;gap:14px}
+  .brand{padding:0}.brand-copy span{display:none}
+  .nav{flex-direction:row;margin-left:auto;gap:4px}
+  .nav a{padding:8px 12px;font-size:12.5px}
+  .nav a span{display:none}
+  .side-foot{display:none}
+  main{border-radius:0}
+  .topbar{padding:16px 16px 12px}
+  .topbar h1{font-size:22px}
+  .wrap{padding:4px 16px 0}
+  .block{padding:16px 15px}
+  .row2{grid-template-columns:1fr}
+}
+
+/* v0.27.48：QQ 登录（NapCat）——登录入口只在这个设置页里，首页只显示状态 */
+.qq-tabs{display:flex;gap:8px;margin:14px 0 12px;flex-wrap:wrap}
+.qq-tabs .qq-tab{text-transform:none;letter-spacing:0;font-weight:600}
+.qq-tabs .qq-tab.on{background:var(--accent);color:#121212;border-color:transparent}
+.qq-pane{margin-top:4px}
+.qq-row{display:flex;gap:10px;align-items:center}
+.qq-row select{flex:1}
+.qq-row .btn{height:40px;padding:0 20px}
+.qq-qrbox{display:flex;justify-content:center;padding:8px 0 2px}
+.qq-qrbox canvas{background:#fff;border-radius:8px;padding:6px}
+.qq-hint{font-size:11.5px;color:var(--faint);margin:8px 0 0;line-height:1.6}
+
+/* v0.27.64：巡检节奏（从首页搬到这里；数字框加大，手机上别让字挤成一小格） */
+.pace-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 18px}
+.pace-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pace-field label{font-size:12.5px;color:var(--soft);font-weight:600;letter-spacing:.2px}
+.pace-num{display:flex;align-items:center;gap:10px}
+.pace-num input{height:54px;width:112px;text-align:center;font-size:20px;font-weight:700;
+  padding:0 12px;border-radius:12px;background:#202020;border:1px solid #3b3b3b;color:var(--text);
+  outline:0;letter-spacing:.5px;transition:border-color .15s,background .15s}
+.pace-num input:focus{border-color:var(--accent);background:#262626}
+.pace-num .unit{font-size:13px;color:var(--muted)}
+.pace-hint{font-size:11.5px;color:var(--faint);line-height:1.55}
+.pace-time{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pace-time input{height:54px;width:104px;text-align:center;font-size:19px;font-weight:700;
+  padding:0 10px;border-radius:12px;background:#202020;border:1px solid #3b3b3b;color:var(--text);
+  outline:0;letter-spacing:.5px;transition:border-color .15s,background .15s}
+.pace-time input:focus{border-color:var(--accent);background:#262626}
+.pace-time .dash{font-size:13px;color:var(--muted)}
+.pace-note{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:rgba(30,215,96,.055);
+  border:1px solid rgba(30,215,96,.18);font-size:12.5px;color:#c2eccd;line-height:1.8}
+.pace-note b{color:#fff}
+.pace-live{margin:12px 0 0;font-size:12.5px;color:#8fc7ff;line-height:1.65}
+@media(max-width:820px){
+  .pace-grid{grid-template-columns:1fr;gap:16px}
+  .pace-num input{width:132px;height:58px;font-size:22px}
+  .pace-time input{width:120px;height:58px;font-size:21px}
+  .pace-note{font-size:12.5px;padding:12px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h11"/></svg>
+      </span>
+      <div class="brand-copy"><strong>影契</strong><span>cine-contract</span></div>
+    </div>
+    <nav class="nav">
+      <a href="/">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <span>找片</span>
+      </a>
+      <a class="on" href="/settings">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6 1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span>设置</span>
+      </a>
+    </nav>
+    <div class="side-foot">
+      设置改完即时生效。<br>
+      需要更细的调试（真实下发、审计日志）：<a href="/console" target="_blank">打开控制台</a>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <button type="button" class="backbtn" id="btnBack" aria-label="返回上一页" title="返回上一页">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <h1>设置</h1>
+      <span class="sub" id="verLine"></span>
+    </div>
+
+    <div class="wrap">
+      <!-- v0.27.64：巡检节奏（全局一套，所有在追的剧共用；从首页搬到这里） -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          巡检节奏
+        </h2>
+        <p class="desc">全局一套，所有在追的剧共用；没有每部剧单独的频率。有明确更新时间就等档期，没档期才按设置的小时间隔查；搜的节奏独立。</p>
+        <div class="pace-grid">
+          <div class="pace-field">
+            <label for="paceMeta">多久查一次档期</label>
+            <div class="pace-num">
+              <input id="paceMeta" type="number" min="1" max="24" step="1" inputmode="numeric" value="1" aria-label="多久查一次档期（小时）">
+              <span class="unit">小时</span>
+            </div>
+            <span class="pace-hint">有明确更新档期时，档期到点前不查；没有档期才按这个间隔查一次，直到查到下一次更新时间。可自定义 1–24 小时。</span>
+          </div>
+          <div class="pace-field">
+            <label for="paceSearch">多久搜一次资源</label>
+            <div class="pace-num">
+              <input id="paceSearch" type="number" min="0" max="1440" step="5" inputmode="numeric" aria-label="多久搜一次资源（分钟）">
+              <span class="unit">分钟</span>
+            </div>
+            <span class="pace-hint">0 = 只查不搜。查出缺口会当场立刻搜一次，之后按这个间隔接着搜。</span>
+          </div>
+          <div class="pace-field" style="grid-column:1/-1">
+            <label for="paceWs">允许搜索的时段</label>
+            <div class="pace-time">
+              <input id="paceWs" type="text" inputmode="numeric" placeholder="00:00" aria-label="搜索时段开始">
+              <span class="dash">至</span>
+              <input id="paceWe" type="text" inputmode="numeric" placeholder="24:00" aria-label="搜索时段结束">
+              <span class="unit">北京时间，可跨零点</span>
+            </div>
+            <span class="pace-hint">时段外即使有缺口也不搜，缺口会留着，时段一开立刻补上。</span>
+          </div>
+        </div>
+        <div class="pace-note">
+          <b>有档期就不反复查。</b>已经知道下一集在哪个日期/几点更新时，档期到点前不查，到点后直接查+搜；
+          没有明确档期时，才按上面设置的小时间隔查一次，直到查到下一次更新时间。<br>
+          查到缺口后，<b>这一轮立刻搜一次</b>，之后按设置的搜索间隔继续搜；没有缺口不搜，不在时段不搜。<br>
+          手动按钮含义：<b>立即巡检 = 立即查</b>（零缺口不搜，有缺口当场补搜）；每行的<b>重搜 = 立即强制搜</b>（跳过缺口判断，强制对这一部搜一轮）。
+        </div>
+        <div class="pace-live" id="paceLive">正在读取当前节奏…</div>
+        <div class="actions">
+          <button class="btn" id="paceSave">保存节奏</button>
+          <span class="msg" id="paceMsg"></span>
+        </div>
+      </section>
+
+      <!-- 消息推送 -->
+      <section class="block" id="pushBlock">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          消息推送
+        </h2>
+        <p class="desc">你之前选的是 <b>Server酱 Turbo</b>：微信接收，免实名，免费 5 条/天。填好 SendKey 后，追更巡检（有新集、完结、失败）和自动档异常会推到微信。</p>
+        <div class="cred" style="margin-bottom:14px">
+          <div class="logo">S</div>
+          <div class="info">
+            <div class="nm">Server酱 Turbo <span style="color:var(--faint);font-size:11.5px;font-weight:400">主渠道</span></div>
+            <div class="dt" id="pushState">正在读取当前推送配置…</div>
+          </div>
+          <span class="state" id="pushBadge">读取中</span>
+        </div>
+        <div class="field">
+          <label for="pushKey">SendKey</label>
+          <input class="input" id="pushKey" type="password" placeholder="粘贴 SCT 开头的 SendKey" autocomplete="off">
+          <span class="hint">在 <a href="https://sct.ftqq.com/" target="_blank" rel="noopener" style="color:var(--accent)">sct.ftqq.com</a> 微信扫码登录 → SendKey 页面复制；留空表示不修改，填 <code>__CLEAR__</code> 才会清空。填完保存后，微信里会收到测试消息。</span>
+        </div>
+        <div class="actions">
+          <button class="btn" id="savePush">保存推送</button>
+          <button class="btn ghost sm" id="testPush">发测试消息</button>
+          <span class="msg" id="pushMsg"></span>
+        </div>
+      </section>
+
+      <!-- 网盘账号 -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.3A7 7 0 1 0 5 17h13a4 4 0 0 0 0-8Z"/></svg>
+          网盘账号
+        </h2>
+        <p class="desc">只用来看状态和登录，页面不会回显凭据原文。</p>
+        <div id="creds"><div class="cred"><div class="logo">…</div><div class="info"><div class="nm">读取中</div></div></div></div>
+        <div class="actions">
+          <button class="btn ghost sm" id="refreshCreds">刷新状态</button>
+          <span class="msg">登录 / 换号走控制台的「网盘登录」</span>
+        </div>
+      </section>
+
+      <!-- QQ 连接 -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          QQ 连接（NapCat）
+        </h2>
+        <p class="desc">影契经 NapCat 接收 QQ 群里的网盘分享链接。这里显示真实登录状态，也是唯一的 QQ 登录入口；QQ 掉线不影响找片与落盘，只影响群里新链接的采集。</p>
+        <div id="napcatBox"><div class="cred"><div class="info"><div class="nm">读取中…</div></div></div></div>
+        <div class="qq-tabs">
+          <button class="btn ghost sm qq-tab on" id="qqTabQuick" type="button">本机账号一键登录</button>
+          <button class="btn ghost sm qq-tab" id="qqTabQr" type="button">手机扫码登录</button>
+        </div>
+        <div class="qq-pane" id="qqPaneQuick">
+          <div class="qq-row">
+            <select class="input" id="qqQuickSel"><option value="">暂无缓存账号</option></select>
+            <button class="btn" id="qqQuickGo" type="button">登录</button>
+          </div>
+          <p class="qq-hint" id="qqQuickHint">先用过这个账号登录过 NapCat 才会出现在这里；登录一次之后再掉线就能一键恢复。</p>
+        </div>
+        <div class="qq-pane" id="qqPaneQr" style="display:none">
+          <div class="qq-qrbox"><canvas id="qqCanvas" width="200" height="200"></canvas></div>
+          <p class="qq-hint" id="qqQrHint">正在取二维码…</p>
+          <div class="actions" style="margin-top:10px">
+            <button class="btn ghost sm" id="qqQrRefresh" type="button">换一张二维码</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn ghost sm" id="napcatRefresh">刷新状态</button>
+          <span class="msg" id="qqMsg"></span>
+        </div>
+      </section>
+
+      <!-- 落盘 -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+          落盘
+        </h2>
+        <p class="desc">搜到片子点「获取并追更」时的保存位置；全局共用，电脑和手机看到同一个目录。</p>
+        <div class="field">
+          <label for="targetDir">目标目录</label>
+          <input class="input" id="targetDir" placeholder="最近接收">
+          <span class="hint">相对 115 盘根目录。留空用默认「最近接收」。</span>
+        </div>
+        <div class="actions">
+          <button class="btn" id="saveTarget">保存</button>
+          <span class="msg" id="targetMsg"></span>
+        </div>
+      </section>
+
+      <!-- 资源网站 -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/></svg>
+          资源网站（第一搜索对象）
+        </h2>
+        <p class="desc">站点命中会排在盘搜前面。这类站点无需填写账号和 Cookie。</p>
+        <div id="sitesList"><div class="cred"><div class="info"><div class="nm">读取中…</div></div></div></div>
+        <div class="row2" style="margin-top:10px">
+          <div class="field"><label for="siteName">名称</label><input class="input" id="siteName" placeholder="SeedHub"></div>
+          <div class="field"><label for="siteUrl">网址</label><input class="input" id="siteUrl" placeholder="https://sidhub.cc"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="siteUser">账号（备查）</label><input class="input" id="siteUser" placeholder="选填"></div>
+          <div class="field"><label for="sitePass">密码（备查）</label><input class="input" id="sitePass" type="password" placeholder="选填，留空保留原值" autocomplete="off"></div>
+        </div>
+        <div class="field">
+          <label for="siteCookie">登录 Cookie（推荐，搜索靠它过验证）</label>
+          <input class="input" id="siteCookie" type="password" placeholder="粘贴浏览器 Cookie；留空保留原值，填 __CLEAR__ 清空" autocomplete="off">
+        </div>
+        <div class="actions">
+          <button class="btn" id="siteSave">保存站点</button>
+          <button class="btn ghost sm" id="siteCancel" style="display:none">取消编辑</button>
+          <span class="msg" id="siteMsg"></span>
+        </div>
+        <div class="actions">
+          <input class="input" id="siteTestKw" placeholder="测试关键词（默认：伟大的长征）" style="max-width:260px">
+          <span class="hint" style="align-self:center">下方每个站点右侧都有「测试」按钮，单独验证能否搜索并解析出网盘链接</span>
+        </div>
+      </section>
+
+      <!-- 服务连接 -->
+      <section class="block">
+        <h2>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h4l3-8 4 16 3-8h2"/></svg>
+          服务连接
+        </h2>
+        <p class="desc">查看各盘文件、容量与跨盘搬运所需的连接配置。</p>
+        <div class="row2">
+          <div class="field">
+            <label for="olUrl">OpenList 地址</label>
+            <input class="input" id="olUrl" placeholder="http://192.168.0.3:5244">
+          </div>
+          <div class="field">
+            <label for="pansouUrl">盘搜地址</label>
+            <input class="input" id="pansouUrl" placeholder="http://192.168.0.3:8888">
+          </div>
+        </div>
+        <div class="field">
+          <label for="olToken">OpenList Token</label>
+          <input class="input" id="olToken" type="password" placeholder="已保存（留空表示不修改）" autocomplete="off">
+          <span class="hint" id="olTokenHint">为了安全，读配置时不回显密钥；要清空就在框里填 <code>__CLEAR__</code>。</span>
+        </div>
+        <div class="field">
+          <label for="haisouKey">海搜补漏 Key（haisou.cc / iDataRiver）</label>
+          <input class="input" id="haisouKey" type="password" placeholder="留空表示不修改" autocomplete="off">
+          <span class="hint" id="haisouHint">盘搜结果不足 8 条时用它补漏；留空 = 不修改，填 <code>__CLEAR__</code> 清空。</span>
+        </div>
+        <div class="actions">
+          <button class="btn" id="saveSvc">保存</button>
+          <button class="btn ghost sm" id="testSvc">测试连接</button>
+          <span class="msg" id="svcMsg"></span>
+        </div>
+      </section>
+
+      <p style="font-size:11.5px;color:var(--faint);line-height:1.7;padding:4px 2px 20px">
+        影契 cine-contract · <span id="verFoot">—</span><br>
+        内网工具，没有多用户体系。别把 8008 直接映射到公网。
+      </p>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var CFG = {};
+
+  /* v0.28.0：口令遮罩。任何 /api 返回 401 时弹出，口令存 localStorage，之后不再询问。 */
+  function showAuth() {
+    var m = document.getElementById('authMask');
+    if (!m) {
+      m = document.createElement('div');
+      m.id = 'authMask';
+      m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:99999;display:none;align-items:center;justify-content:center;font-family:-apple-system,system-ui,sans-serif';
+      m.innerHTML = '<div style="background:#1c1c1e;padding:24px;border-radius:14px;width:min(340px,88vw);color:#eee;box-shadow:0 12px 48px rgba(0,0,0,.55)">'
+        + '<div style="font-size:15px;margin-bottom:6px">需要访问口令</div>'
+        + '<div style="font-size:12px;color:#9a9a9a;margin-bottom:14px;line-height:1.6">输入管理口令，确认后本浏览器会记住，下次打开不再询问</div>'
+        + '<input id="authInput" type="password" placeholder="管理口令" autocomplete="current-password" style="width:100%;padding:11px;border-radius:8px;border:1px solid #3a3a3c;background:#111;color:#eee;font-size:14px;box-sizing:border-box">'
+        + '<button id="authBtn" style="margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:#0a84ff;color:#fff;font-size:14px;cursor:pointer">进入</button>'
+        + '<div id="authErr" style="color:#ff453a;font-size:12px;margin-top:8px;min-height:16px"></div>'
+        + '</div>';
+      document.body.appendChild(m);
+      var inp = document.getElementById('authInput');
+      var submit = function () {
+        var v = inp.value.trim();
+        if (!v) return;
+        var btn = document.getElementById('authBtn');
+        var err = document.getElementById('authErr');
+        btn.disabled = true; btn.textContent = '校验中…'; err.textContent = '';
+        fetch('/api/state', { headers: { 'Authorization': 'Bearer ' + v } }).then(function (r) {
+          if (r.ok) { try { localStorage.setItem('cc_token', v); } catch (e) {} location.reload(); return; }
+          err.textContent = r.status === 401 ? '口令不正确，请重新输入' : ('服务返回 ' + r.status + '，请稍后重试');
+          btn.disabled = false; btn.textContent = '进入';
+          inp.select();
+        }).catch(function () {
+          err.textContent = '网络异常，请检查连接后重试';
+          btn.disabled = false; btn.textContent = '进入';
+        });
+      };
+      document.getElementById('authBtn').onclick = submit;
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+    }
+    m.style.display = 'flex';
+    var i2 = document.getElementById('authInput');
+    if (i2) setTimeout(function () { try { i2.focus(); } catch (e) {} }, 60);
+  }
+
+  function token() { try { return localStorage.getItem('cc_token') || ''; } catch (e) { return ''; } }
+  function toast(msg, bad, ms) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (bad ? ' err' : '');
+    clearTimeout(t._h);
+    t._h = setTimeout(function () { t.className = 'toast'; }, ms || 2400);
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    var h = opts.headers || {};
+    if (token()) h['Authorization'] = 'Bearer ' + token();
+    if (opts.body) h['Content-Type'] = 'application/json';
+    opts.headers = h;
+    return fetch(path, opts).then(function (r) {
+      return r.text().then(function (txt) {
+        var d = null;
+        try { d = JSON.parse(txt); } catch (e) {}
+        if (r.status === 401) { showAuth(); throw new Error('需要访问口令'); }
+        if (!r.ok) throw new Error((d && (d.error || d.message)) || ('HTTP ' + r.status));
+        return d;
+      });
+    });
+  }
+  function setMsg(el, text, kind) {
+    var n = $(el);
+    n.textContent = text || '';
+    n.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+
+  /* ---------- 网盘账号 ---------- */
+  var LOGO = { 115: '115', quark: '夸克' };
+  var NAME = { 115: '115 网盘', quark: '夸克网盘' };
+  function paintCreds() {
+    api('/api/credentials').then(function (d) {
+      var list = (d && d.credentials) || [];
+      if (!list.length) {
+        $('#creds').innerHTML = '<div class="cred"><div class="logo">—</div><div class="info">' +
+          '<div class="nm">还没有登录任何网盘</div><div class="dt">去控制台用扫码或 Cookie 登录一次</div></div></div>';
+        return;
+      }
+      $('#creds').innerHTML = list.map(function (c) {
+        var ok = !!c.connected;
+        var probe = c.lastProbe && c.lastProbe.at ? ('最近探测 ' + String(c.lastProbe.at).replace('T', ' ').slice(0, 16)) : '未探测过';
+        var dt = ok ? ((c.displayName ? '账号 ' + c.displayName + ' · ' : '') + probe) : '未连接';
+        return '<div class="cred"><div class="logo">' + (LOGO[c.brand] || (c.brand || '?').slice(0, 2)) + '</div>' +
+          '<div class="info"><div class="nm">' + (NAME[c.brand] || c.label || c.brand) + '</div>' +
+          '<div class="dt">' + dt + '</div></div>' +
+          '<span class="state ' + (ok ? 'ok' : 'no') + '">' + (ok ? '已连接' : '未连接') + '</span></div>';
+      }).join('');
+    }).catch(function (e) {
+      $('#creds').innerHTML = '<div class="cred"><div class="logo">!</div><div class="info">' +
+        '<div class="nm">读取失败</div><div class="dt">' + e.message + '</div></div></div>';
+    });
+  }
+  $('#refreshCreds').onclick = function () { paintCreds(); toast('已刷新'); };
+
+  /* ---------- v0.27.48 QQ（NapCat）连接状态 + 登录 ----------
+   * 全站唯一的 QQ 登录入口。状态取自 /api/qq/state（NapCat WebUI 的真实登录态 +
+   * OneBot 收消息通道 + 入箱新鲜度）；扫码走 /api/qq/qr 拿二维码原文、前端画图；
+   * 本机账号走 /api/qq/quick-login（NapCat 缓存凭据，点一下就真登录）。 */
+  var qqUI = { libOk: false, qr: '', timer: null, polling: null };
+
+  function qqLib() {
+    if (qqUI.libOk || window.QRCode) { qqUI.libOk = true; return Promise.resolve(); }
+    return new Promise(function (res, rej) {
+      var sc = document.createElement('script');
+      sc.src = '/qq-qrlib.js';
+      sc.onload = function () { qqUI.libOk = true; res(); };
+      sc.onerror = function () { rej(new Error('二维码库加载失败')); };
+      document.body.appendChild(sc);
+    });
+  }
+  function qqDraw(url) {
+    var cv = $('#qqCanvas');
+    if (!cv) return;
+    if (!url) { $('#qqQrHint').textContent = '没取到二维码，点「换一张」重试'; return; }
+    qqUI.qr = url;
+    qqLib().then(function () {
+      if (!window.QRCode) throw new Error('no lib');
+      window.QRCode.toCanvas(cv, url, { width: 200, margin: 1 }, function () {});
+      $('#qqQrHint').textContent = '用手机 QQ 扫这张图；扫完这里会自动变成「已登录」，不用手动刷新';
+    }).catch(function () {
+      $('#qqQrHint').textContent = '二维码画不出来，可改用「本机账号一键登录」';
+    });
+  }
+  function qqPaint(s) {
+    var box = $('#napcatBox');
+    if (!s || s.ok === false) {
+      box.innerHTML = '<div class="cred"><div class="logo">QQ</div><div class="info">' +
+        '<div class="nm">NapCat 登录服务连不上</div><div class="dt">' + esc((s && s.error) || '服务未运行或地址不对') +
+        '</div></div><span class="state no">未连接</span></div>';
+      return;
+    }
+    var ob = s.onebot || {};
+    var who = ob.nickname ? (ob.nickname + '（' + ob.userId + '）') : (s.loggedIn ? ('QQ ' + (ob.userId || '已登录')) : '未登录');
+    var dt = (s.summary || '') + (ob.base ? ' · NapCat ' + ob.base : '');
+    box.innerHTML = '<div class="cred"><div class="logo">QQ</div><div class="info"><div class="nm">' +
+      esc(who) + '</div><div class="dt">' + esc(dt) + '</div></div>' +
+      '<span class="state ' + (ob.online ? 'ok' : 'no') + '">' + (ob.online ? '接收在线' : (s.loggedIn ? '接收离线' : '掉线')) + '</span></div>';
+    var sel = $('#qqQuickSel');
+    var cur = sel.value;
+    sel.innerHTML = '';
+    var list = s.quick || [];
+    if (!list.length) {
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = '暂无缓存账号';
+      sel.appendChild(o0);
+    } else {
+      list.forEach(function (u) {
+        var o = document.createElement('option');
+        o.value = u; o.textContent = 'QQ ' + u;
+        sel.appendChild(o);
+      });
+      if (cur && list.indexOf(cur) >= 0) sel.value = cur;
+    }
+    $('#qqQuickGo').disabled = !list.length;
+    $('#qqQuickHint').textContent = list.length
+      ? '点「登录」直接用这个账号在 NapCat 里缓存的凭据，不用重新扫码。'
+      : '这台机器上还没有扫过码的账号；先用「手机扫码登录」一次，之后掉线就能一键恢复。';
+    var msg = $('#qqMsg');
+    if (msg && s.inbox) {
+      msg.className = 'msg';
+      var obState = ob.online === true ? 'OneBot 状态在线'
+        : (ob.reachable === true ? 'OneBot 接口可连，但接收端未上线' : 'OneBot 接口不可达');
+      msg.textContent = obState + ' · 已收录分享 ' + (Number(s.inbox.count) || 0) + ' 条 · 北京今天 '
+        + (Number(s.inbox.today) || 0) + ' 条 · 最近捕获 '
+        + (s.inbox.lastAt ? new Date(s.inbox.lastAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '暂无');
+      var receive = s.receive || {};
+      if (receive.lastMessageAt) msg.textContent += ' · 最近群消息 '
+        + new Date(receive.lastMessageAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+    }
+  }
+  function qqState() {
+    return api('/api/qq/state').then(function (s) {
+      qqPaint(s);
+      return s;
+    }).catch(function (e) { qqPaint({ ok: false, error: e.message }); return null; });
+  }
+  function qqLoadQr(force) {
+    $('#qqQrHint').textContent = '正在取二维码…';
+    return api('/api/qq/qr' + (force ? '?force=1' : '')).then(function (r) {
+      if (!r || r.ok === false) {
+        var e = (r && r.error) || '没取到二维码';
+        $('#qqQrHint').textContent = e;
+        /* 已经登录着的时候没有二维码可扫，直接说清楚 */
+        if (/登录状态/.test(e)) $('#qqQrHint').textContent = '当前已经是登录状态，不需要扫码；掉线后再来这张图。';
+        return;
+      }
+      qqDraw(r.qrcode);
+    }).catch(function (e) { $('#qqQrHint').textContent = '取二维码失败：' + e.message; });
+  }
+  function qqQuickLogin() {
+    var uin = $('#qqQuickSel').value;
+    if (!uin) { toast('没有可用的本机账号，请先扫码登录一次', true); return; }
+    var btn = $('#qqQuickGo');
+    btn.disabled = true; btn.textContent = '登录中…';
+    api('/api/qq/quick-login', { method: 'POST', body: JSON.stringify({ uin: uin }) }).then(function (s) {
+      qqPaint(s && s.ok !== false ? s : s);
+      if (s && s.ok) toast('QQ ' + uin + ' 接收端已在线');
+      else toast((s && s.error) || '该账号凭据已失效，请改用扫码登录', true);
+    }).catch(function (e) { toast('登录失败：' + e.message, true); })
+      .then(function () { btn.disabled = false; btn.textContent = '登录'; });
+  }
+  function qqTab(which) {
+    var q = which === 'qr';
+    $('#qqTabQuick').className = 'btn ghost sm qq-tab' + (q ? '' : ' on');
+    $('#qqTabQr').className = 'btn ghost sm qq-tab' + (q ? ' on' : '');
+    $('#qqPaneQuick').style.display = q ? 'none' : 'block';
+    $('#qqPaneQr').style.display = q ? 'block' : 'none';
+    if (q && !qqUI.qr) qqLoadQr(false);
+  }
+  function paintNapcat() { return qqState(); }
+  $('#napcatRefresh').onclick = function () {
+    qqState().then(function () { qqLoadQr(true); toast('已刷新'); });
+  };
+  $('#qqQuickGo').onclick = qqQuickLogin;
+  $('#qqQrRefresh').onclick = function () { qqLoadQr(true); };
+  $('#qqTabQuick').onclick = function () { qqTab('quick'); };
+  $('#qqTabQr').onclick = function () { qqTab('qr'); };
+  /* 页面开着时每 5 秒回查一次：扫码成功会自动变绿，不需要手动刷新 */
+  qqUI.polling = setInterval(function () {
+    if (document.hidden) return;
+    qqState();
+  }, 5000);
+
+  /* ---------- 落盘目标 ---------- */
+  function normalizeTarget(v) {
+    return String(v || '')
+      .replace(/^(115|quark|夸克|magnet)\s*:\s*/i, '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/\/{2,}/g, '/')
+      .trim();
+  }
+  function clearTargetCache() {
+    /* 只清旧版“全局目标”的本地缓存；cc_target_movie/series 是用户挑过的具体落盘目录，保留。 */
+    try { localStorage.removeItem('cc_target'); } catch (e) {}
+  }
+  function applyTarget(t) {
+    $('#targetDir').value = normalizeTarget(t);
+  }
+  function initTarget() {
+    Promise.all([api('/api/save/config'), api('/api/health')]).then(function (out) {
+      var cfg = out[0] || {}, h = out[1] || {};
+      var apply = function (t) {
+        applyTarget(t);
+        $('#verLine').textContent = (h && h.app ? h.app + ' ' : '') + (h && h.version ? 'v' + h.version : '');
+        $('#verFoot').textContent = (h && h.version ? 'v' + h.version : '') +
+          (h && h.save ? ' · 统一落盘目标 ' + normalizeTarget(h.save.targetDir) : '');
+      };
+      /* 旧版本只把目标存在浏览器本地，造成电脑/手机各显示一套。
+       * 现在统一读服务端；打开设置页就清掉本机旧缓存，不再让本地值覆盖全局值。 */
+      clearTargetCache();
+      apply(cfg.targetDir || (h && h.save && h.save.targetDir));
+    }).catch(function () {});
+  }
+  $('#saveTarget').onclick = function () {
+    var v = normalizeTarget($('#targetDir').value);
+    api('/api/save/config', {
+      method: 'POST', body: JSON.stringify({ targetDir: v })
+    }).then(function (r) {
+      applyTarget(r && r.targetDir || v);
+      clearTargetCache();
+      setMsg('#targetMsg', '已保存，所有设备统一使用「' + (normalizeTarget(r && r.targetDir || v) || '最近接收') + '」', 'ok');
+      toast('已保存全局落盘目录');
+    }).catch(function (e) {
+      setMsg('#targetMsg', String(e && e.message || e).slice(0, 80), 'err');
+    });
+  };
+
+  /* ---------- 服务连接 ---------- */
+  function loadCfg() {
+    return api('/api/config').then(function (d) {
+      CFG = (d && d.config) || {};
+      var dft = (d && d.defaults) || {};
+      /* 配置里没写 ≠ 没生效：后端有内置默认值，这里要把「实际在用的地址」显示出来 */
+      $('#olUrl').value = CFG.CINE_OPENLIST_URL || dft.baseUrl || '';
+      $('#pansouUrl').value = CFG.CINE_PANSOU_URL || '';
+      if (!$('#pansouUrl').value) {
+        api('/api/recall/sources').then(function (s) {
+          if (s && s.url) $('#pansouUrl').value = s.url;
+        }).catch(function () {});
+      }
+      var present = (CFG._present && CFG._present.CINE_OPENLIST_TOKENPresent);
+      $('#olTokenHint').textContent = present
+        ? '已保存一个 Token（出于安全不回显）。留空 = 不修改；填 __CLEAR__ 才清空。'
+        : '还没配 Token。填进去后点保存。';
+      var hsPresent = (CFG._present && CFG._present.CINE_HAISOU_KEYPresent);
+      $('#haisouHint').textContent = hsPresent
+        ? '已保存 Key（不回显）。留空 = 不修改；填 __CLEAR__ 才清空。'
+        : '还没配海搜 Key。填进去后点保存，盘搜不足 8 条时会自动补漏。';
+    }).catch(function (e) {
+      setMsg('#svcMsg', e.message, 'bad');
+    });
+  }
+  $('#saveSvc').onclick = function () {
+    var body = {
+      CINE_OPENLIST_URL: $('#olUrl').value.trim(),
+      CINE_PANSOU_URL: $('#pansouUrl').value.trim()
+    };
+    var tk = $('#olToken').value.trim();
+    if (tk) body.CINE_OPENLIST_TOKEN = tk;
+    var hk = $('#haisouKey').value.trim();
+    if (hk) body.CINE_HAISOU_KEY = hk;
+    api('/api/config', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (d) {
+        setMsg('#svcMsg', '已保存', 'ok');
+        $('#olToken').value = '';
+        $('#haisouKey').value = '';
+        toast('保存了');
+        loadCfg();
+      })
+      .catch(function (e) { setMsg('#svcMsg', e.message, 'bad'); toast(e.message, true); });
+  };
+  $('#testSvc').onclick = function () {
+    setMsg('#svcMsg', '测试中…', '');
+    api('/api/adapters').then(function (d) {
+      var ok = d && (d.ok !== false);
+      setMsg('#svcMsg', ok ? '接口可达' : '接口异常', ok ? 'ok' : 'bad');
+    }).catch(function (e) { setMsg('#svcMsg', e.message, 'bad'); });
+  };
+
+  /* ---------- 资源网站 ---------- */
+  var editingId = null;
+  /* 编辑已存站点：回填名称/网址/账号，密码与 Cookie 不回显，留空即保留原值 */
+  function startSiteEdit(id) {
+    api('/api/sites').then(function (d) {
+      var s = ((d && d.sites) || []).filter(function (x) { return x.id === id; })[0];
+      if (!s) return;
+      editingId = id;
+      $('#siteName').value = s.name || '';
+      $('#siteUrl').value = s.url || '';
+      $('#siteUser').value = s.username || '';
+      $('#sitePass').value = '';
+      $('#siteCookie').value = '';
+      $('#sitePass').placeholder = s.hasPassword ? '已存密码（留空保留原值）' : '选填';
+      $('#siteCookie').placeholder = s.hasCookie ? '已存Cookie（留空保留原值）' : '粘贴浏览器 Cookie；留空保留原值';
+      $('#siteSave').textContent = '保存修改';
+      $('#siteCancel').style.display = 'inline-flex';
+      var top = $('#siteName').getBoundingClientRect().top + window.scrollY - 20;
+      window.scrollTo({ top: top, behavior: 'smooth' });
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  function resetSiteForm() {
+    editingId = null;
+    $('#siteName').value = '';
+    $('#siteUrl').value = '';
+    $('#siteUser').value = '';
+    $('#sitePass').value = '';
+    $('#siteCookie').value = '';
+    $('#sitePass').placeholder = '选填，留空保留原值';
+    $('#siteCookie').placeholder = '粘贴浏览器 Cookie；留空保留原值，填 __CLEAR__ 清空';
+    $('#siteSave').textContent = '保存站点';
+    $('#siteCancel').style.display = 'none';
+  }
+  function paintSites() {
+    api('/api/sites').then(function (d) {
+      var list = (d && d.sites) || [];
+      if (!list.length) {
+        $('#sitesList').innerHTML = '<div class="cred"><div class="info"><div class="nm">还没添加站点</div><div class="dt">添加后搜索时站点命中优先展示</div></div></div>';
+        return;
+      }
+      $('#sitesList').innerHTML = list.map(function (s) {
+        return '<div class="cred" style="border-top:1px solid var(--divider)">' +
+          '<div class="info"><div class="nm">' + esc(s.name) + (s.enabled ? '' : '（停用）') +
+            ' <span style="color:var(--faint);font-size:11.5px">' + esc(s.url) + '</span></div>' +
+          '<div class="dt">账号 ' + esc(s.username || '—') + ' · 密码' + (s.hasPassword ? '已存' : '未填') +
+            ' · Cookie' + (s.hasCookie ? '已存（…' + esc(s.cookieHint) + '）' : '未填') + '</div>' +
+          '<div class="dt" data-testbox="' + esc(s.id) + '" style="display:none;margin-top:6px;line-height:1.5"></div></div>' +
+          '<span style="display:inline-flex;gap:8px;flex:none">' +
+          '<button class="btn ghost sm" data-sitetest="' + esc(s.id) + '">测试</button>' +
+          '<button class="btn ghost sm" data-siteedit="' + esc(s.id) + '">编辑</button>' +
+          '<button class="btn ghost sm" data-sitedel="' + esc(s.id) + '">删除</button></span>' +
+        '</div>';
+      }).join('');
+      document.querySelectorAll('[data-sitetest]').forEach(function (b) {
+        b.onclick = function () {
+          var id = b.dataset.sitetest;
+          var box = document.querySelector('[data-testbox="' + id + '"]');
+          var kw = $('#siteTestKw').value.trim() || '伟大的长征';
+          var oldLabel = b.textContent;
+          b.disabled = true; b.textContent = '测试中';
+          box.style.display = 'block'; box.style.color = 'var(--faint)'; box.textContent = '测试中（' + kw + '）…';
+          api('/api/sites/' + id + '/test', { method: 'POST', body: JSON.stringify({ keyword: kw }) })
+            .then(function (r) {
+              if (r && r.ok) {
+                var cs = r.candidates || [];
+                if (cs.length) {
+                  var drives = cs.map(function (c) { return c.drive || '?'; }).slice(0, 8).join(',');
+                  box.style.color = '#3a9d5d';
+                  box.textContent = '命中 ' + cs.length + ' 条 · 可解析网盘链接 · ' + (r.detail || '') + ' ｜ 盘型：' + drives;
+                } else {
+                  box.style.color = '#c98a1a';
+                  box.textContent = '能打开但没解析到可用网盘链接：' + (r.detail || '空');
+                }
+              } else if (r && r.blocked === 'cloudflare') {
+                box.style.color = '#d4504a';
+                box.textContent = '被 Cloudflare 人机验证拦截：请在浏览器登录后把 Cookie 粘进该站';
+              } else {
+                box.style.color = '#d4504a';
+                box.textContent = '不可用：' + ((r && (r.detail || r.error)) || '未知错误');
+              }
+            })
+            .catch(function (e) { box.style.color = '#d4504a'; box.textContent = '请求失败：' + e.message; })
+            .then(function () { b.disabled = false; b.textContent = oldLabel; });
+        };
+      });
+      document.querySelectorAll('[data-siteedit]').forEach(function (b) {
+        b.onclick = function () { startSiteEdit(b.dataset.siteedit); };
+      });
+      document.querySelectorAll('[data-sitedel]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/sites/' + b.dataset.sitedel, { method: 'DELETE' })
+            .then(function () { toast('已删除'); paintSites(); })
+            .catch(function (e) { toast(e.message, true); });
+        };
+      });
+    }).catch(function (e) {
+      $('#sitesList').innerHTML = '<div class="cred"><div class="info"><div class="nm">读取失败：' + esc(e.message) + '</div></div></div>';
+    });
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  $('#siteSave').onclick = function () {
+    var url = $('#siteUrl').value.trim();
+    if (!url) { toast('网址必填', true); return; }
+    var body = { name: $('#siteName').value.trim(), url: url, username: $('#siteUser').value.trim() };
+    if (editingId) body.id = editingId;
+    var pw = $('#sitePass').value;
+    var ck = $('#siteCookie').value;
+    if (pw) body.password = pw;
+    if (ck) body.cookie = ck;
+    api('/api/sites', { method: 'POST', body: JSON.stringify(body) })
+      .then(function () {
+        toast(editingId ? '已保存修改' : '已保存站点');
+        resetSiteForm();
+        paintSites();
+      })
+      .catch(function (e) { toast(e.message, true); });
+  };
+  $('#siteCancel').onclick = function () {
+    resetSiteForm();
+    toast('已取消编辑');
+  };
+
+  /* ---------- v0.27.64 巡检节奏（全局查/搜节奏 + 搜索时段） ---------- */
+  var PACE = { cfg: {}, sched: {} };
+  function fmtLocal(v) {
+    if (!v) return '';
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function paceLive(c, sched) {
+    var box = $('#paceLive');
+    if (!box) return;
+    var si = Number(c.searchIntervalMin === undefined ? 20 : c.searchIntervalMin);
+    var parts = ['下次查档期：' + (sched.nextSweepAt || '待定')];
+    if (si === 0) parts.push('自动搜索已关闭（缺口会一直记着）');
+    else if (sched.searchOpenNow) {
+      parts.push('现在可搜（上次搜：' + (sched.lastSearchAt ? fmtLocal(sched.lastSearchAt) : '还没搜过') + '）');
+    } else {
+      parts.push('下次可搜：' + (sched.nextSearchAt ? fmtLocal(sched.nextSearchAt) : '待定')
+        + (sched.searchGateReason ? '（' + sched.searchGateReason + '）' : ''));
+    }
+    box.textContent = parts.join(' · ');
+  }
+  function loadPace() {
+    return api('/api/subscriptions').then(function (d) {
+      var c = (d && d.config) || {}, sc = (d && d.schedule) || {};
+      PACE.cfg = c; PACE.sched = sc;
+      var metaH = Math.max(1, Math.round(Number(c.metaIntervalMin === undefined ? 60 : c.metaIntervalMin) / 60));
+      if (document.activeElement !== $('#paceMeta')) $('#paceMeta').value = metaH;
+      if (document.activeElement !== $('#paceSearch')) $('#paceSearch').value = Number(c.searchIntervalMin === undefined ? 20 : c.searchIntervalMin);
+      if (document.activeElement !== $('#paceWs')) $('#paceWs').value = c.searchWindowStart || '00:00';
+      if (document.activeElement !== $('#paceWe')) $('#paceWe').value = c.searchWindowEnd || '24:00';
+      paceLive(c, sc);
+    }).catch(function (e) { setMsg('#paceMsg', e.message, 'bad'); });
+  }
+  $('#paceSave').onclick = function () {
+    var mh = Number($('#paceMeta').value), s = Number($('#paceSearch').value);
+    var m = Math.round(mh * 60);
+    var ws = String($('#paceWs').value || '').trim(), we = String($('#paceWe').value || '').trim();
+    if (!isFinite(mh) || mh < 1 || mh > 24 || Math.abs(mh - Math.round(mh)) > 1e-9) { toast('「多久查一次档期」要填 1–24 的整数小时', true); return; }
+    if (!isFinite(s) || s < 0 || s > 1440) { toast('「多久搜一次资源」要在 0~1440 分钟之间（0 = 只查不搜）', true); return; }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(ws)) { toast('搜索时段开始要写成 HH:mm，比如 08:00', true); return; }
+    if (!(/^([01]\d|2[0-3]):[0-5]\d$/.test(we) || we === '24:00')) { toast('搜索时段结束要写成 HH:mm 或 24:00', true); return; }
+    var btn = $('#paceSave');
+    btn.disabled = true;
+    api('/api/subscriptions/config', {
+      method: 'POST',
+      body: JSON.stringify({ metaIntervalMin: m, searchIntervalMin: s, searchWindowStart: ws, searchWindowEnd: we })
+    }).then(function (d) {
+      if (!d || !d.ok) throw new Error((d && d.error) || '保存失败');
+      setMsg('#paceMsg', '已保存：有档期到点才查；无档期每 ' + mh + ' 小时查一次' + (s === 0 ? '，自动搜索已关闭' : '；缺口按每 ' + s + ' 分钟搜一次') + '（时段 ' + ws + '–' + we + '）', 'ok');
+      /* 频率过高提醒：低到 15 分钟以下容易被资源站限流 */
+      var warn = (d && d.warn) || (s > 0 && s < 15
+        ? '搜索间隔低于 15 分钟，频率偏高，容易被资源站限流；建议 15 分钟以上' : '');
+      if (warn) toast(warn, true, 3000);
+      else toast('节奏已保存');
+      loadPace();
+    }).catch(function (e) { toast(String(e.message || e).slice(0, 80), true); })
+      .then(function () { btn.disabled = false; });
+  };
+
+  /* ---------- 消息推送（Server酱 Turbo） ----------
+   * 推送配置存在 state.patrol.notify，和巡检节奏不是一回事：这里只切渠道、填 SendKey。
+   * GET /api/patrol 不回显密钥，只返回 sendKeyPresent；输入留空 = 保留原值。 */
+  var PUSH = { cfg: {} };
+  function paintPush(p) {
+    var n = (p && p.notify) || {};
+    PUSH.cfg = n;
+    var present = !!(n._present && n._present.sendKeyPresent);
+    var ch = n.channel || 'none';
+    $('#pushKey').placeholder = present ? '已保存（留空保留原值）' : '粘贴 SCT 开头的 SendKey';
+    $('#pushState').textContent = ch === 'serverchan'
+      ? (present ? '已配置 Server酱，有推送时会发到微信' : '渠道已选中，但还没填 SendKey，推送不会发出')
+      : '当前渠道：' + ch + '；保存后会切到 Server酱';
+    var badge = $('#pushBadge');
+    badge.textContent = present ? '已配置' : '未配置';
+    badge.className = 'state ' + (present ? 'ok' : 'no');
+  }
+  function loadPush() {
+    return api('/api/patrol').then(function (d) {
+      paintPush(d && d.patrol);
+    }).catch(function (e) {
+      $('#pushState').textContent = '读取推送配置失败：' + e.message;
+      var badge = $('#pushBadge');
+      badge.textContent = '读取失败';
+      badge.className = 'state no';
+    });
+  }
+  $('#savePush').onclick = function () {
+    var key = $('#pushKey').value.trim();
+    var hasKey = !!(PUSH.cfg && PUSH.cfg._present && PUSH.cfg._present.sendKeyPresent);
+    if (!key && !hasKey) {
+      setMsg('#pushMsg', '先填 SendKey 再保存', 'bad');
+      toast('先填 SendKey', true);
+      return;
+    }
+    var n = Object.assign({}, PUSH.cfg || {}, { channel: 'serverchan' });
+    delete n._present;
+    if (key) n.sendKey = key;
+    var btn = $('#savePush');
+    btn.disabled = true;
+    api('/api/patrol', { method: 'POST', body: JSON.stringify({ patrol: { notify: n } }) })
+      .then(function (r) {
+        paintPush(r && r.patrol);
+        $('#pushKey').value = '';
+        setMsg('#pushMsg', key === '__CLEAR__' ? 'SendKey 已清空' : '已保存 Server酱推送配置', 'ok');
+        toast('推送配置已保存');
+      })
+      .catch(function (e) { setMsg('#pushMsg', String(e.message || e).slice(0, 80), 'bad'); })
+      .then(function () { btn.disabled = false; });
+  };
+  $('#testPush').onclick = function () {
+    var key = $('#pushKey').value.trim();
+    var body = { channel: 'serverchan' };
+    if (key && key !== '__CLEAR__') body.sendKey = key;
+    var btn = $('#testPush');
+    btn.disabled = true;
+    setMsg('#pushMsg', '发送中…', '');
+    api('/api/notify/test', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) {
+        var out = (r && r.result) || {};
+        if (out.ok) {
+          setMsg('#pushMsg', '测试消息已发出，去微信看看', 'ok');
+          toast('测试消息已发出');
+        } else {
+          setMsg('#pushMsg', '发送失败：' + (out.detail || '未知原因'), 'bad');
+          toast((out.detail || '发送失败').slice(0, 80), true);
+        }
+      })
+      .catch(function (e) { setMsg('#pushMsg', '请求失败：' + e.message, 'bad'); })
+      .then(function () { btn.disabled = false; });
+  };
+
+  /* ---------- 返回 ---------- */
+  $('#btnBack').onclick = function () {
+    if (history.length > 1) history.back();
+    else location.href = '/';
+  };
+
+  /* ---------- 启动 ---------- */
+  paintCreds();
+  paintNapcat();
+  initTarget();
+  loadPush();
+  loadCfg();
+  loadPace();
+  paintSites();
+})();
+</script>
+</body>
+</html>

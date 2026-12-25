@@ -1,0 +1,16 @@
+services:
+  cine-contract:
+    image: node:20-alpine
+    container_name: cine-contract
+    restart: unless-stopped
+    working_dir: /
+    command: ["node", "/app/deploy/server.js"]
+    environment:
+      TZ: Asia/Shanghai
+      CINE_PORT: "8008"
+      CINE_HOST: "0.0.0.0"
+      CINE_DATA_DIR: /app/deploy/data
+    ports:
+      - "8008:8008"
+    volumes:
+      - ./:/app
