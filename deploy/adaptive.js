@@ -245,7 +245,7 @@ function recordSearchOutcome(sub, outcome, opts) {
   }
   if (covered > 0) {
     patch.searchBackoffLevel = 0;
-    patch.searchNextAt = iso(now + clamp(number(opts.partialRetryMin, DEFAULT_PARTIAL_MIN), 5, 1440) * 60000);
+    patch.searchNextAt = iso(now + clamp(number(opts.partialRetryMin, DEFAULT_PARTIAL_MIN), 1, 1440) * 60000);
     patch.searchGapKey = gapKey(sub, { missingEpisodes: outcome.remainingEpisodes,
       gapCount: outcome.remainingGapCount });
     patch.verifyNextAt = '';
@@ -267,7 +267,7 @@ function recordSearchOutcome(sub, outcome, opts) {
   }
   if (outcome.sourceFound === true) {
     patch.searchBackoffLevel = 0;
-    patch.searchNextAt = iso(now + clamp(number(opts.partialRetryMin, DEFAULT_PARTIAL_MIN), 5, 1440) * 60000);
+    patch.searchNextAt = iso(now + clamp(number(opts.partialRetryMin, DEFAULT_PARTIAL_MIN), 1, 1440) * 60000);
     patch.verifyNextAt = '';
     patch.lastSearchOutcome = 'resource_found_uncovered';
     patch.searchGapKey = remainingKey || gapKey(sub, { missingEpisodes: outcome.remainingEpisodes,

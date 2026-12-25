@@ -2064,8 +2064,10 @@ function inspectOne(sub, deps) {
                 reason: 'QQ群 115 直存·文件名未标清晰度' });
             }
             actions.push(action);
-            if (String(brand) === '115' && deps.audit) {
-              deps.audit('SUB_ACT_115', '115 候选入选：第 ' + eps.join('/') + ' 集 → ' + str(action.sink)
+            if (deps.audit) {
+              /* Muse 2026-12-25：所有盘动作都留审计（此前只有 115），
+               * 分配与落盘条数才能对账，不再出现动作静默消失查无记录。 */
+              deps.audit('SUB_ACT_' + String(brand).toUpperCase(), String(brand) + ' 候选入选：第 ' + eps.join('/') + ' 集 → ' + str(action.sink)
                 + (action.onlyNames ? '（只转缺集）' : '') + '（' + str((c && (c.title || c.name)) || '').slice(0, 24) + '）', { id: sub.id });
             }
           });

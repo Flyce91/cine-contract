@@ -4021,7 +4021,9 @@ function runSubscriptionSweepInner(opts) {
       sourceFound: Number(subState.searchExpansionSourceFound) > 0,
       error: !!subState.searchExpansionError
     }, { now: Date.now(), searchIntervalMin: paceNow.searchIntervalMin,
-      partialRetryMin: 20, verifyIntervalMin: 10 });
+      /* Muse 2026-12-25：有进展且扩搜判定继续时 1 分钟后立即续轮补缺，
+       * 不再写死等 20 分钟（《新聊斋》首轮补 11 集后干等、第二轮零进展又等 20 分钟）。 */
+      partialRetryMin: decision.continue ? 1 : 20, verifyIntervalMin: 10 });
     Object.assign(subState, patch, {
       searchExpansionContinue: !!decision.continue,
       searchExpansionStopReason: decision.reason,
@@ -4810,7 +4812,10 @@ function runSubscriptionSweepInner(opts) {
       /* v0.22.5：每个候选带上订阅主盘，save 层落成后由 relay 搬到主盘（不再跳过非主盘候选） */
       item._forceSink = str(a.sink);
       var wantedOwner = (loadState().subscriptions || []).filter(function (s) { return s.id === a.subscriptionId && s.wantedId; })[0];
-      if (wantedOwner && ['115', 'magnet', 'ed2k'].indexOf(str(item.drive || item.brand).toLowerCase()) < 0) return;
+      /* Muse 2026-12-25《新聊斋》实测：wanted 订阅分配层照常分配夸克 6 集，
+       * 执行层却在这里静默丢弃（无审计），两轮分配 17/6 集只落 11/0 集，缺集永远补不上。
+       * 夸克是优先级最后的兜底源（分配层已按 115>磁力>夸克 排序、单轮额度 6 集、容量闸把关），
+       * wanted 订阅同样允许夸克转存+中转到 115，不再丢弃；真要丢的动作必须留审计。 */
       if (wantedOwner) item._forceSink = '115';
       if (polById[a.subscriptionId] === 'quark' || polById[a.subscriptionId] === 'manual') item._noQuarkCap = true;
       groups[dir].items.push(item);
