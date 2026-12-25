@@ -2041,6 +2041,24 @@ function nextAirAdvanceOk(s, n) {
   return true;
 }
 
+/* v0.31.35：季完结等下一季 vs 季内等下一集。
+ * 判定：零缺口 + seasonMap 各季集数之和 = plannedTotal = authorityTotal
+ * （已播全部收齐且当前季已完）+ TMDB 未完结（Returning Series 等）。
+ * 满足时是「等下一季」，不是「等下一集」；季内连载（authorityTotal < plannedTotal）仍等下一集。 */
+function waitingNextSeason(s) {
+  if (!s || s.tmdbEnded === true || str(s.status) === 'ended') return false;
+  var gaps = Array.isArray(s.missingEpisodes) ? s.missingEpisodes.length : 0;
+  if (!gaps && s.progress && Number(s.progress.gapCount) >= 0) gaps = Number(s.progress.gapCount) || 0;
+  if (gaps > 0) return false;
+  var map = Array.isArray(s.seasonMap) ? s.seasonMap.map(Number).filter(function (x) { return x > 0; }) : [];
+  if (!map.length) return false;
+  var mapSum = map.reduce(function (a, b) { return a + b; }, 0);
+  var planned = Number(s.plannedTotal) || 0;
+  var auth = Number(s.authorityTotal) || 0;
+  var have = Array.isArray(s.collected) ? s.collected.length : 0;
+  return planned > 0 && mapSum === planned && auth === planned && have >= planned;
+}
+
 function subscriptionUpdateLabel(s) {
   if (!s) return '追更中';
   /* v0.28.8（B 批）：综艺按「期」说实话——官方更新到第N期 / 还缺第M期 */
@@ -2055,6 +2073,7 @@ function subscriptionUpdateLabel(s) {
   if (!gaps && s.progress && Number(s.progress.gapCount) >= 0) gaps = Number(s.progress.gapCount) || 0;
   if (s.tmdbEnded === true) return gaps > 0 ? '已完结' : '已更新完';
   if (str(s.status) === 'ended') return '已停更';
+  if (waitingNextSeason(s)) return '等下一季';
   var n = Subs.effectiveNextAir(s);
   if (n && Number(n.episode) > 0) {
     var d = cnAirDate(n.airDate);
@@ -2099,6 +2118,7 @@ function subscriptionSearchPlan(s) {
   }
   /* 已经播出的缺口优先：只要还缺集，就不该等下一集。 */
   if (gaps > 0) return { mode: 'search', label: '现在继续搜', detail: '还缺 ' + gaps + ' 集，下一轮继续补' };
+  if (waitingNextSeason(s)) return { mode: 'wait', label: '等下一季', detail: '本季已齐，下一季未开播' };
   var n = Subs.effectiveNextAir(s);
   if (n && Number(n.episode) > 0) {
     var seasonNo = Number(n.season) || 0;
