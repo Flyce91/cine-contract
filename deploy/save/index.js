@@ -121,16 +121,24 @@ function chooseSink(link, availableBrands) {
   };
 }
 
-function cacheKey(link) { return link.brand + ':' + link.shareId; }
+function cacheKey(link, candidate) {
+  /* Muse 2026-12-25《新聊斋》实测：同一夸克整包先转 1-6 集，
+   * 下一轮转同包 17-22 集被「同一链接」去重整条挡住。
+   * 去重键带上本次要转的集号集合：同链接不同集放行，同链接同集才算重复。 */
+  var eps = candidate && Array.isArray(candidate.onlyEpisodes) && candidate.onlyEpisodes.length
+    ? candidate.onlyEpisodes.slice().sort(function (a, b) { return a - b; }).join(',')
+    : '';
+  return link.brand + ':' + link.shareId + (eps ? ':' + eps : '');
+}
 
-function isRecent(link) {
-  var key = cacheKey(link);
+function isRecent(link, candidate) {
+  var key = cacheKey(link, candidate);
   var at = seen.get(key);
   if (!at) return false;
   if (Date.now() - at > SEEN_TTL_MS) { seen.delete(key); return false; }
   return true;
 }
-function markSeen(link) { seen.set(cacheKey(link), Date.now()); }
+function markSeen(link, candidate) { seen.set(cacheKey(link, candidate), Date.now()); }
 
 /** 供测试/重启后清状态。 */
 function resetState() { seen.clear(); }
@@ -304,7 +312,7 @@ function saveCandidate(candidate, credentials, options) {
       }));
     }
   }
-  if (isRecent(link)) {
+  if (isRecent(link, candidate)) {
     return Promise.resolve(finish({
       ok: false, code: 'RECENT_DUPLICATE', message: '这一小时内刚转存过同一条链接，已跳过',
       sink: choice.sink, method: choice.method, link: { brand: link.brand, shareId: link.shareId }
@@ -359,7 +367,7 @@ function saveCandidate(candidate, credentials, options) {
           ? { onlyNames: candOnly, onlyEpisodes: candEps, files: candFiles, maxTaskGB: options.maxTaskGB, fromEpisode: candFrom, seasonMap: candidate.seasonMap || options.seasonMap }
           : undefined);
     }).then(function (accepted) {
-      markSeen(link);
+      markSeen(link, candidate);
       /* v0.30.0（P1 · 任务完成 ≠ 文件已入库）：
        * 旧的「离线任务是异步的」结论过于笼统——115 磁力秒存实际几秒到几十秒就入库，
        * 且结果常被包在「与种子同名的目录」里，提交完立刻回读必然读空，于是永远 pending。
