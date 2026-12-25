@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>影契 · 服务端控制台</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 70px}
+h1{font-size:22px;margin:0 0 4px}
+a{color:var(--acc);text-decoration:none}
+.sub{color:var(--dim);font-size:13px;margin-bottom:22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:14px;margin:0 0 12px;color:var(--dim);font-weight:600;letter-spacing:.5px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed #21262d;font-size:13px}
+.kv:last-child{border:0}
+.kv span:first-child{color:var(--dim)}
+.kv b{font-weight:600;text-align:right;word-break:break-all}
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:600}
+.p-ok{background:rgba(63,185,80,.15);color:var(--ok)}
+.p-warn{background:rgba(210,153,34,.15);color:var(--warn)}
+.p-bad{background:rgba(248,81,73,.15);color:var(--bad)}
+.p-acc{background:rgba(88,166,255,.15);color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td code{background:#21262d;padding:1px 6px;border-radius:4px;font-size:11.5px}
+.notice{background:rgba(210,153,34,.1);border:1px solid rgba(210,153,34,.4);border-radius:8px;padding:12px 16px;color:#e3b341;font-size:13px;margin-bottom:18px}
+.hl{background:rgba(88,166,255,.09);border:1px solid rgba(88,166,255,.35);border-radius:8px;padding:11px 14px;font-size:12.8px;margin-bottom:14px}
+button{background:#21262d;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 13px;cursor:pointer;font-size:12.5px}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
+button.primary:hover{background:#388bfd;color:#fff}
+input,select{background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px;width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1;min-width:140px}
+.row>button{flex:0 0 auto}
+pre{background:#010409;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:260px;overflow:auto;font:11.5px/1.65 ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all}
+.res{margin-top:12px}
+.badge{font-size:11px;color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>影契 CineContract · 服务端控制台</h1>
+  <div class="sub">部署在飞牛 NAS · 端口 8008 · <a href="/">打开主应用 →</a></div>
+  <div class="notice" id="notice">正在读取服务状态…</div>
+  <div class="grid" id="health"></div>
+
+  <!-- v0.13.0：免口令是默认模式，口令框不再对用户暴露（元素保留，仅隐藏，避免脚本取值为空报错） -->
+  <div class="card" id="admin-card" style="display:none">
+    <b>🔑 管理口令</b> <span class="badge">写操作必需 · 只存本浏览器 · GET 不回显</span>
+    <div class="row" style="margin-top:10px">
+      <input id="admin-key" type="password" placeholder="粘贴服务首次启动日志里的管理口令" style="flex:1;min-width:260px">
+      <button class="primary" id="btn-admin-key">保存并验证</button>
+      <span id="admin-msg" class="badge"></span>
+    </div>
+    <div style="font-size:12px;color:var(--dim);margin-top:8px">
+      所有写接口（配置保存、巡检、<b>L3 真实下发</b>）都校验 Bearer 口令；只读 GET 与页面仍可匿名访问。
+      也可用 <code>/console?token=口令</code> 打开自动带入。口令由服务端首次启动随机生成并持久化在 state.json，重启不变。
+    </div>
+  </div>
+
+  <div class="hl">
+    <b>v0.10.0 · L3 四步取源链（4 类资源同时找，取源判定严格 ①→②→③→④ 依次执行）</b> —— 跨盘移动仍统一下发给 OpenList，<b>底层秒传 / 上传由它自己判定</b>。
+    应用<b>不接管 LitePan、不接管 CloudDrive2、不挂任何本地网盘文件夹</b>，凭据留在 OpenList。
+    <br><b style="color:var(--acc)">① 115 直源 → ② 磁力离线 → ③ 阿里多个合规候选逐个哈希 → ④ 全部 MISS 才夸克 download→upload。</b>
+    ③ <b>首个候选命中即【搜索截止】</b>（剩余阿里候选与夸克都不动）；④ <b>剧集/动漫自动兜底、无需确认，影片默认不走夸克</b>（挂起，forceRelay 才强制）。
+    <br><b style="color:var(--warn)">诚实边界：</b>①② 属「115 直接拥有资源」，真实层不走跨盘复制；磁力 <code>add_offline_download</code> <b>未接线、如实标注不伪造</b>。
+    应用<b>无法</b>在提交前预知哈希命中、也<b>不精确中断</b>降级上传；HIT/MISS 是基于「是否秒级落盘」的<b>行为推断</b>，不冒充读到了 reuse 标志。
+    <b>只有 115 目标目录回读到文件才标 verified</b>，否则挂起；写接口全局 Bearer 鉴权。
+    <br><b style="color:var(--dim)">真实召回（盘搜 / 海搜 / TMDB）仍未接入</b>，真实文件名需从 OpenList 浏览选择；v0.9 两段式与 v0.8 单源直通在 ⑫ 可切换、保持兼容。
+  </div>
+
+  <div class="card" style="border-color:#1f6feb">
+    <h2 style="color:var(--acc)">① OpenList 服务配置（地址 / Token / 各盘路径）</h2>
+    <div id="cfg-form"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btn-save-cfg">保存并连接测试</button>
+      <button id="btn-storages">核对 OpenList 实际挂载</button>
+      <button id="btn-apply-paths">填入实测路径</button>
+      <button id="btn-clear-cfg">清空配置</button>
+      <span id="cfg-msg" style="flex:2;color:var(--dim);font-size:12px"></span>
+    </div>
+    <div id="storages"></div>
+    <div style="font-size:12px;color:var(--dim);margin-top:10px" id="cfg-hint"></div>
+  </div>
+
+  <div class="card"><h2>② OpenList 连接与盘探测（真实请求，不伪造）</h2><div id="adapters">加载中…</div></div>
+
+  <div class="card"><h2>③ 跨盘方式由谁判定</h2><div id="matrix">加载中…</div></div>
+
+  <div class="card" style="border-color:rgba(210,153,34,.5)">
+    <h2 style="color:var(--warn)">④ 这是真实应用还是演示？—— 能力分级</h2>
+    <div id="capability"></div>
+  </div>
+
+  <div class="card"><h2>⑤ 试跑 → 预览将下发给 OpenList 的指令</h2>
+    <div class="row">
+      <select id="p-sce">
+        <option value="S1">S1 · 115 直存</option>
+        <option value="S2">S2 · 阿里哈希命中 → 秒传 115</option>
+        <option value="S3">S3 · 阿里 MISS 弃用 → 夸克 download→upload</option>
+        <option value="S7">S7 · 达不到就选次一档</option>
+      </select>
+      <button class="primary" id="btn-preview">生成指令预览</button>
+    </div>
+    <div class="res" id="preview">点上面的按钮，看引擎决策会被翻译成什么指令。注意：只生成、不下发。</div>
+  </div>
+
+  <div class="card"><h2>⑥ 新建任务</h2>
+    <div class="row">
+      <input id="t-title" placeholder="片名，如：沙丘2">
+      <select id="t-sce">
+        <option value="S1">S1 · 115 直存</option>
+        <option value="S2">S2 · 阿里秒传 115</option>
+        <option value="S3">S3 · 夸克转运 115</option>
+        <option value="S4">S4 · 证据闸挂起</option>
+        <option value="S5">S5 · 格式不符拒绝</option>
+        <option value="S6">S6 · 自定义目标路径</option>
+        <option value="S7">S7 · 达不到就选次一档（降档）</option>
+      </select>
+      <button class="primary" id="btn-new">创建</button>
+    </div>
+    <div class="res" id="tasks"></div>
+  </div>
+  <div class="card" style="border-color:rgba(63,185,80,.45)">
+    <h2 style="color:var(--ok)">⑦ 作品笔记 · 巡影「Agent 记忆」的确定性迁移</h2>
+    <div class="hl" style="margin-bottom:12px">
+      每次试跑<b>先读笔记</b>（低召回词换词、假资源进注册表前拒绝、好字幕组偏好加权），跑完<b>由代码写回</b>，
+      不靠模型总结。<b style="color:var(--warn)">证据闸优先</b>：源不健康时不写任何负面经验；格式不符<b>不算</b>假资源。
+      存储于服务端 <code>data/state.json</code>，与浏览器单文件版的 localStorage 笔记相互独立。
+    </div>
+    <div id="notes">加载中…</div>
+  </div>
+
+  <div class="card" style="border-color:rgba(88,166,255,.45)">
+    <h2 style="color:var(--acc)">⑧ 巡检与通知 · 每日最多 6 个时间点 + 微信推送</h2>
+    <div class="hl" style="margin-bottom:12px">
+      <b>主渠道：Server酱 Turbo（你 2026-11-14 选定）</b> —— 微信扫码登录 <code>sct.ftqq.com</code> →
+      「SendKey」页复制 key → 在「微信推送」页扫码绑定微信号。<b>免实名、零费用、约 30 秒</b>。
+      <br>免费额度 <b>5 条/天</b>：本应用默认<b>只推 1 条每日巡检摘要</b>、任务级逐条推保持关闭，你一天 1–5 部剧也不会超额。
+      <br><b style="color:var(--warn)">澄清</b>：PushPlus 的 10 元/月是「会员订阅」（提额度 / 去广告），实名本身免费；本应用用不到会员，已降为备选。
+      <br><b style="color:var(--warn)">安全</b>：推送内容只含片名 / 状态 / 简短原因 / 数量统计，二次脱敏；绝不含 Token、提取码、完整路径。
+    </div>
+    <div id="patrol-form"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btn-save-patrol">保存巡检配置</button>
+      <button id="btn-notify-test">发一条测试消息</button>
+      <button id="btn-patrol-run">立即试跑一次巡检</button>
+      <span id="patrol-msg" style="flex:2;color:var(--dim);font-size:12px"></span>
+    </div>
+    <div id="channels" style="margin-top:14px"></div>
+    <div id="patrol-runs" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card"><h2>⑨ 规则版候选身份预筛（v0.7 · 纯规则 / 零境外依赖）</h2>
+    <div id="prefilter">—</div>
+    <div class="row" style="margin-top:10px">
+      <button id="btn-prefilter-toggle">切换启用状态</button>
+      <span id="prefilter-msg" style="color:var(--dim);font-size:12px"></span>
+    </div>
+  </div>
+  <div class="card"><h2>⑩ 最近运行</h2><div id="runs">—</div></div>
+  <div class="card" style="border-color:#1f6feb">
+    <h2 style="color:var(--acc)">⑫ L3 真实下发（v0.10 四步取源链 · 会写网盘，谨慎操作）</h2>
+    <div id="l3-status" class="res">读取中…</div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="btn-l3-on">开启 L3</button>
+      <button id="btn-l3-off">关闭 L3</button>
+      <span id="l3-msg" class="badge"></span>
+    </div>
+    <div style="font-size:12px;color:var(--dim);margin-top:8px" id="l3-constraints"></div>
+
+    <div style="margin-top:16px;border-top:1px solid #30363d;padding-top:14px">
+      <div class="row" style="align-items:center">
+        <span style="min-width:96px;font-size:13px"><b>执行模式</b></span>
+        <select id="ex-mode" style="min-width:280px">
+          <option value="four-step" selected>四步取源链（v0.10 · 阿里多候选逐个哈希、命中即截止）</option>
+          <option value="two-stage">两段式（v0.9 · 阿里单源先对哈希 → MISS 夸克兜底）</option>
+          <option value="single">单源直通（v0.8 · 直接复制）</option>
+        </select>
+        <span id="ex-mode-hint" style="font-size:12px;color:var(--dim)"></span>
+      </div>
+
+      <!-- ══ 四步取源链：阿里多候选 + 类型门控 ══ -->
+      <div id="four-step-box" style="margin-top:10px">
+        <div style="font-size:12px;color:var(--acc);line-height:1.8">
+          <b>4 类资源同时找（并发备料），取源判定严格按 ① 115 → ② 磁力 → ③ 阿里多候选 → ④ 夸克 依次执行。</b><br>
+          ③ 多个合规阿里候选按序逐个对哈希，<b>首个命中即【搜索截止】</b>（剩余候选与夸克都不动）；全部 MISS 才到 ④。<br>
+          ④ 夸克 download→upload：<b>剧集/动漫自动、无需确认；影片默认不走</b>（挂起），勾选 forceRelay 才强制。
+        </div>
+        <div style="margin-top:8px;font-size:12px;color:var(--dim)">
+          ①② 属「115 直接拥有资源」：真实层不走跨盘复制；磁力 add_offline_download 未接线，如实标注、不伪造。
+        </div>
+        <div style="margin-top:10px">
+          <div class="row" style="align-items:center">
+            <span style="min-width:96px;font-size:12.5px"><b>③ 阿里候选</b></span>
+            <button id="btn-add-ali-cand">+ 添加阿里候选目录</button>
+            <span style="font-size:11.5px;color:var(--dim)">每行一个阿里源目录；同一资源需在各目录下同名</span>
+          </div>
+          <div id="ali-cand-list" style="margin-top:6px"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span style="min-width:96px">④ 夸克兜底</span>
+          <input id="ex-fs-quark-dir" placeholder="夸克兜底目录（全 MISS 且类型允许时才用）" style="flex:2;min-width:260px">
+          <button id="btn-browse-fs-quark">浏览夸克目录</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span style="min-width:96px">目标目录</span>
+          <input id="ex-fs-dst-dir" placeholder="115 目标目录（OpenList 虚拟路径）" style="flex:2;min-width:260px">
+          <input id="ex-fs-title" placeholder="片名（仅记录，可选）" style="flex:1;min-width:140px">
+        </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <span style="min-width:96px">内容类型</span>
+          <select id="ex-fs-type" style="min-width:160px">
+            <option value="tv">剧集 / 动漫（夸克自动兜底）</option>
+            <option value="anime">动漫</option>
+            <option value="movie">影片（默认不走夸克）</option>
+          </select>
+          <label style="font-size:12px;margin-left:10px"><input type="checkbox" id="ex-fs-force"> forceRelay（我强烈要求：影片也走夸克）</label>
+        </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <span style="min-width:96px;font-size:12px;color:var(--dim)">秒传观察窗</span>
+          <input id="ex-fs-rapid-window" type="number" min="2000" max="120000" step="1000" placeholder="15000" style="width:120px">
+          <span style="font-size:12px;color:var(--dim)">ms（每个阿里候选的 HIT/MISS 判读窗口）</span>
+        </div>
+      </div>
+
+      <!-- 两段式：阿里主源 + 夸克兜底源 -->
+      <div id="two-stage-box" style="margin-top:10px;display:none">
+        <div class="row">
+          <span style="min-width:96px">① 阿里主源</span>
+          <input id="ex-ali-dir" placeholder="阿里源目录（OpenList 虚拟路径）" style="flex:2;min-width:260px">
+          <button id="btn-browse-ali">浏览阿里目录</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span style="min-width:96px">② 夸克兜底</span>
+          <input id="ex-quark-dir" placeholder="夸克源目录（同一资源，文件名需一致）" style="flex:2;min-width:260px">
+          <button id="btn-browse-quark">浏览夸克目录</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span style="min-width:96px">目标目录</span>
+          <input id="ex-dst-dir" placeholder="115 目标目录（OpenList 虚拟路径）" style="flex:2;min-width:260px">
+          <input id="ex-title" placeholder="片名（仅记录，可选）" style="flex:1;min-width:140px">
+        </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <span style="min-width:96px;font-size:12px;color:var(--dim)">秒传观察窗</span>
+          <input id="ex-rapid-window" type="number" min="2000" max="120000" step="1000" placeholder="15000" style="width:120px">
+          <span style="font-size:12px;color:var(--dim)">ms（2s~120s；窗口内秒级落盘=HIT，超时=MISS。留空用配置默认）</span>
+        </div>
+      </div>
+
+      <!-- 单源直通 -->
+      <div id="single-box" style="margin-top:10px;display:none">
+        <div class="row">
+          <span>源盘 <select id="ex-src-drive"><option value="quark">夸克（下载→上传）</option><option value="115">115（同盘整理）</option></select></span>
+          <input id="ex-src-dir" placeholder="源目录（OpenList 虚拟路径）" style="flex:2;min-width:280px">
+          <button id="btn-browse">浏览目录</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span>目标盘 <select id="ex-dst-drive"><option value="115">115（主盘）</option><option value="quark">夸克</option></select></span>
+          <input id="ex-dst-dir-single" placeholder="目标目录（OpenList 虚拟路径）" style="flex:2;min-width:280px">
+          <input id="ex-title-single" placeholder="片名（仅记录，可选）" style="flex:1;min-width:150px">
+        </div>
+      </div>
+
+      <div class="res" id="browse-result" style="margin-top:10px">点「浏览目录」列出 OpenList 里的真实文件名，勾选后再执行。多源模式需在相关源目录下有<b>同名</b>文件；演示数据里的占位文件名会被执行器拒绝。</div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btn-execute">执行并回读验证（真实写盘）</button>
+        <button id="btn-l3-refresh">刷新执行记录</button>
+      </div>
+      <div class="res" id="execute-result" style="margin-top:10px">—</div>
+      <div id="execute-list" style="margin-top:10px">—</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⑬ 真实召回 + 网盘登录（v0.11 · 盘搜四源：夸克 / 阿里云盘 / 磁力链接 / 115）</h2>
+    <div id="recall-status" class="res">读取中…</div>
+    <div class="row" style="margin-top:10px">
+      <input id="rc-kw" placeholder="片名，如：狗阵" style="flex:1;min-width:180px">
+      <input id="rc-year" placeholder="年份（可选）" style="width:120px">
+      <select id="rc-type" style="width:120px"><option value="movie">电影</option><option value="tv">剧集</option></select>
+      <button class="primary" id="btn-recall">搜一次（只读，不写盘）</button>
+    </div>
+    <div id="rc-result" style="margin-top:10px">—</div>
+
+    <div style="margin-top:16px;border-top:1px solid #30363d;padding-top:14px">
+      <div style="font-size:12.5px;color:var(--acc);line-height:1.8">
+        <b>网盘登录</b>：凭据只落服务端 <code>data/credentials.json</code>（0600），任何接口都只回打码摘要。
+      </div>
+      <div id="cred-list" style="margin-top:8px">—</div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <select id="lg-brand" style="width:150px">
+          <option value="115">115</option>
+          <option value="quark">夸克</option>
+          <option value="aliyun">阿里云盘</option>
+        </select>
+        <button class="primary" id="btn-login-start">生成二维码</button>
+        <button id="btn-cred-test">自检当前凭据（真读一次盘）</button>
+        <button id="btn-login-cookie">粘贴 cookie（115/夸克兜底）</button>
+        <button id="btn-cred-del">解除授权</button>
+      </div>
+      <div id="lg-box" style="margin-top:12px;display:none">
+        <div id="lg-hint" style="font-size:12px;color:var(--dim)"></div>
+        <img id="lg-qr" width="220" height="220" alt="扫码登录二维码"
+             style="margin-top:8px;background:#fff;padding:6px;border-radius:8px;display:block">
+        <div id="lg-status" class="badge" style="margin-top:8px"></div>
+      </div>
+      <div id="lg-msg" class="res" style="margin-top:10px;display:none"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⑭ 真实落盘（v0.12 · 115 直存 > 阿里 > 磁力进 115 > 夸克）</h2>
+    <div id="save-status" class="res">读取中…</div>
+    <div class="row" style="margin-top:10px">
+      <input id="sv-url" placeholder="分享链接：115cdn.com/s/xxx、pan.quark.cn/s/xxx、alipan.com/s/xxx 或 magnet:?xt=urn:btih:…" style="flex:1;min-width:280px">
+      <input id="sv-pwd" placeholder="提取码（可空）" style="width:130px">
+      <button id="btn-save-parse">解析并看落点</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="sv-dir" value="影契" placeholder="落盘目录（在每个盘的根目录下建）" style="width:300px">
+      <button class="primary" id="btn-save-one">转存这一条（真写网盘）</button>
+      <button id="btn-save-recall">把上面召回结果前 5 条转存（真写网盘）</button>
+      <button id="btn-save-history">落盘历史</button>
+    </div>
+    <div id="sv-result" class="res" style="margin-top:10px">—</div>
+  </div>
+
+  <div class="card"><h2>⑪ 审计日志</h2><pre id="audit">—</pre></div>
+  <div class="sub" style="margin-top:22px">状态持久化于 <code id="dd">data/state.json</code> · 审计 <code>data/audit.log</code> · 容器重启不丢</div>
+</div>
+<script>
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function pill(t,cls){return '<span class="pill p-'+cls+'">'+esc(t)+'</span>'}
+function adminKey(){return localStorage.getItem('cineAdminToken')||''}
+function setAdminKey(v){if(v)localStorage.setItem('cineAdminToken',String(v));else localStorage.removeItem('cineAdminToken')}
+function api(u,o){
+  o=o||{};
+  var k=adminKey();
+  if(k) o.headers=Object.assign({},o.headers||{},{'Authorization':'Bearer '+k});
+  return fetch(u,o).then(function(r){
+    return r.json().then(function(d){ if(r.status===401) d.__unauthorized=true; return d; });
+  })
+}
+/* 可用 /console?token=口令 直接带入，省得手输 */
+(function(){var m=/[?&]token=([^&]+)/.exec(location.search);if(m)setAdminKey(decodeURIComponent(m[1]))})();
+
+var LAST_SUMMARY=null;
+var L3_STATE=null;
+
+/* ① 配置字段：OpenList 服务，不是本地挂载目录 */
+var CFG_FIELDS = [
+  { key:'CINE_OPENLIST_URL', label:'OpenList 地址', ph:'http://127.0.0.1:5244', dflt:'http://127.0.0.1:5244', hint:'NAS 内网；容器够不到时可试 http://your-nas.example.com:5244' },
+  { key:'CINE_OPENLIST_TOKEN', label:'API Token', ph:'留空 = 保留已配置的 Token', dflt:'', type:'password', hint:'GET 不回显；只有重新生成时才需要粘贴新值' },
+  { key:'CINE_OPENLIST_PATH_115', label:'115 在 OpenList 内的路径', ph:'/vol1/1000/Openlist/115', dflt:'/vol1/1000/Openlist/115', hint:'目标盘：唯一写入位置（实测挂载路径）' },
+  { key:'CINE_OPENLIST_PATH_ALI', label:'阿里云盘在 OpenList 内的路径', ph:'/vol1/1000/Openlist/阿里云盘', dflt:'/vol1/1000/Openlist/阿里云盘', hint:'③ 多候选哈希试探：逐个对哈希，首个命中即搜索截止；全 MISS 才轮到夸克（无会员也不影响）' },
+  { key:'CINE_OPENLIST_PATH_QUARK', label:'夸克在 OpenList 内的路径', ph:'/vol1/1000/Openlist/夸克', dflt:'/vol1/1000/Openlist/夸克', hint:'④ 兜底传输源：固定 download→upload；剧集/动漫自动，影片默认不走' },
+  { key:'CINE_PANSOU_URL', label:'盘搜服务地址', ph:'http://127.0.0.1:8888', dflt:'http://127.0.0.1:8888', hint:'召回入口。当前盘搜的 TG 阶段因 t.me 不可达被整段跳过，115 频道（Lsp115 / Channel_Shares_115 / vip115hot / oneonefivewpfx）因此没工作；若你另起带 PROXY 的盘搜实例，改这里即可切换，不用改代码' }
+];
+
+function loadConfig(){
+  return api('/api/config').then(function(d){
+    var cfg=d.config||{}, defaults=(d.defaults&&d.defaults.paths)||{};
+    var present=(cfg._present)||{};
+    document.getElementById('cfg-form').innerHTML = CFG_FIELDS.map(function(f){
+      var isSecret=f.type==='password';
+      var val=isSecret?'':(cfg[f.key]||f.dflt);
+      var badge=isSecret&&present[f.key+'Present']
+        ? '<span class="badge" style="color:var(--ok)">✓ 已配置（不回显，留空即保留）</span><br><span class="badge">'+esc(f.hint)+'</span>'
+        : '<span class="badge">'+esc(f.hint)+'</span>';
+      return '<div class="row" style="margin-bottom:6px">'+
+        '<div style="flex:0 0 210px"><b>'+esc(f.label)+'</b><br>'+badge+'</div>'+
+        '<input id="cfg-'+f.key+'" type="'+(f.type||'text')+'" style="flex:3" placeholder="'+esc(f.ph)+'" value="'+esc(val)+'">'+
+        '</div>';
+    }).join('');
+    document.getElementById('cfg-hint').innerHTML =
+      '默认值（实测于 OpenList 管理 API）：地址 <code>'+esc((d.defaults&&d.defaults.baseUrl)||'')+'</code>；115 <code>'+
+      esc(defaults['115']||'/')+'</code> / 阿里 <code>'+esc(defaults.aliyun||'/')+'</code> / 夸克 <code>'+esc(defaults.quark||'/')+
+      '</code>。这些是 OpenList 里的虚拟挂载路径，不必是本地文件夹。'+
+      (d.deprecated&&d.deprecated.length?'<br><span style="color:var(--warn)">已废弃 v0.3 的本地挂载键：'+esc(d.deprecated.join('、'))+'</span>':'');
+    return runProbe();
+  });
+}
+
+function applyDefaults(){
+  CFG_FIELDS.forEach(function(f){ document.getElementById('cfg-'+f.key).value=f.dflt; });
+  document.getElementById('cfg-msg').textContent='已填入实测路径（Token 留空保留原值），请点「保存并连接测试」';
+}
+
+/* 核对 OpenList 里真正挂载的存储 —— 用于识破「三盘都列根目录」的假绿灯 */
+function loadStorages(){
+  document.getElementById('storages').innerHTML='<div class="badge">查询中…</div>';
+  return api('/api/openlist/storages').then(function(d){
+    var rows=(d.storages||[]).map(function(s){
+      return '<tr><td><code>'+esc(s.mountPath)+'</code></td><td>'+esc(s.driver)+'</td><td>'+
+        (s.status==='work'?pill('正常','ok'):pill(s.status||'—','warn'))+'</td><td>'+(s.disabled?'是':'否')+'</td></tr>';
+    }).join('');
+    document.getElementById('storages').innerHTML=
+      '<div class="hl" style="margin:12px 0 0"><b>OpenList 里实际挂载的存储（'+(d.storages||[]).length+' 个）</b> — '+esc(d.hint||'')+'</div>'+
+      (rows?'<table style="margin-top:8px"><tr><th>挂载路径</th><th>驱动</th><th>状态</th><th>禁用</th></tr>'+rows+'</table>'
+           :'<div style="color:var(--warn);font-size:12px;margin-top:8px">未读到存储列表（' + esc(d.error||'Token 可能无管理权限') + '）</div>');
+    return d;
+  });
+}
+
+function saveConfig(clear){
+  var body={};
+  CFG_FIELDS.forEach(function(f){
+    if(clear && f.type==='password') body[f.key]='__CLEAR__';   // 只有清空按钮才真删 Token
+    else body[f.key]=clear?'':document.getElementById('cfg-'+f.key).value.trim();
+  });
+  document.getElementById('cfg-msg').textContent='保存中…';
+  return api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(d){
+      document.getElementById('cfg-msg').textContent='已保存 '+d.changed.length+' 项'
+        +(d.kept&&d.kept.length?'（密钥保留 '+d.kept.length+' 项）':'')
+        +'，正在连接测试…'+(d.ignored.length?'（忽略旧键：'+d.ignored.join(',')+'）':'');
+      return runProbe();
+    }).then(function(){
+      document.getElementById('cfg-msg').textContent='✓ 已保存并完成真实连接测试（结果见 ②）';
+    });
+}
+
+/* ② 真实探测：向 OpenList 发请求，结果如实展示 */
+function runProbe(){
+  return api('/api/openlist/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(d){
+      var p=(d&&d.probe)||null, s=(d&&d.summary)||{drives:{},note:''}; LAST_SUMMARY=s;
+      if(!p){
+        /* 没填管理口令时后端回 401/错误对象，旧代码直接把 d.probe 当对象用，
+           一路 read 'service' 抛异常，把整个 ② 区块变成「读取失败」。这里如实提示。 */
+        var why=(d&&(d.error||d.message))||'后端没有返回探测结果';
+        document.getElementById('adapters').innerHTML='<div class="hl" style="color:var(--warn);padding:12px">'+
+          '连接测试失败：'+esc(why)+
+          '<br>若是 <code>Unauthorized</code>，先在上方「管理口令」处填入口令，再点「保存并连接测试」。</div>';
+        return;
+      }
+      var svc=p.service||{};
+      document.getElementById('notice').innerHTML='<b>执行模式：离线编排推演（simulation）</b><br>'+esc(s.note)+
+        '。判定、门禁、路由、降级、审计与指令生成均为真实计算；<b>未产生任何真实落盘动作</b>。';
+      var ds=Object.keys(s.drives).map(function(k){
+        var v=s.drives[k], m={ready:['就绪','ok'],unauthorized:['Token 无效','bad'],missing:['路径不存在','bad'],error:['请求失败','bad'],unknown:['未探测','warn'],unprobed:['未探测','warn']};
+        var st=m[v.status]||[v.status,'warn'];
+        return '<tr><td><b>'+esc(k)+'</b><br><span class="badge">'+esc(v.via||'OpenList')+'</span></td><td>'+pill(st[0],st[1])+'</td>'+
+          '<td><code>'+esc(v.path||'—')+'</code></td><td>'+esc(v.detail||'')+'</td></tr>';
+      }).join('');
+      var roots=(p.rootChildren&&p.rootChildren.length)
+        ? '<div class="hl" style="margin:10px 0 0"><b>OpenList 里实际挂载的存储（复制这些名字填到①的路径）：</b> '+
+          p.rootChildren.map(function(n){return '<code>/'+esc(n)+'</code>'}).join('　')+'</div>'
+        : (p.tokenPresent?'':'<div style="margin-top:8px;font-size:12px;color:var(--warn)">未配置 Token，无法列出 OpenList 里实际挂载的存储名。填好 Token 后点「保存并连接测试」即可自动列出。</div>');
+      document.getElementById('adapters').innerHTML=
+        '<div class="kv"><span>OpenList 地址</span><b>'+esc(p.baseUrl)+'</b></div>'+
+        '<div class="kv"><span>服务</span><b>'+(svc.reachable?pill('可达','ok'):pill(svc.reachable===false?'不可达':'未探测','bad'))+' '+esc(svc.detail||'')+'</b></div>'+
+        '<div class="kv"><span>API Token</span><b>'+(p.tokenPresent?pill('已配置','ok'):pill('未配置','warn'))+'</b></div>'+
+        '<table style="margin-top:10px"><tr><th>盘</th><th>状态</th><th>OpenList 内路径</th><th>真实观测</th></tr>'+ds+'</table>'+
+        roots+
+        '<div style="margin-top:10px;font-size:12px;color:var(--dim)">凭据：115 / 阿里 / 夸克 <b>managed-by-openlist</b>（留在 OpenList，应用不持有）｜ 探测时间 '+esc(p.probedAt||'—')+'</div>';
+      renderCapability(s);
+      return d;
+    });
+}
+
+/* ③ 判定矩阵 */
+function loadMatrix(){
+  return api('/api/openlist/matrix').then(function(m){
+    var labels={'115>115':'115 → 115','aliyun>115':'阿里 → 115','quark>115':'夸克 → 115'};
+    var rows=Object.keys(m.matrix).map(function(k){
+      var v=m.matrix[k];
+      return '<tr><td><b>'+esc(labels[k]||k)+'</b></td><td>'+esc(v.label)+'</td><td>'+pill('OpenList','ok')+'</td><td>'+esc(v.note)+'</td></tr>';
+    }).join('');
+    document.getElementById('matrix').innerHTML=
+      '<div class="hl" style="margin-bottom:12px"><b>'+esc(m.note)+'</b><br>应用只在指令里写「从哪个盘 → 到哪个盘」和文件名，<b>不写秒传/上传方式</b>；但策略层会决定「这个源允不允许提交」。</div>'+
+      '<table><tr><th>组合</th><th>OpenList 会怎么做</th><th>谁判定</th><th>依据与前提</th></tr>'+rows+'</table>'+
+      '<div style="margin-top:8px;font-size:12px;color:var(--warn)">策略：'+(m.policy?esc(m.policy.aliRole)+' / '+esc(m.policy.quarkTransfer):'阿里仅哈希匹配 · 夸克 download→upload')+'</div>'+
+      '<div style="margin-top:8px;font-size:12px;color:var(--dim)">依据：'+m.sources.map(function(x){return '<a href="'+esc(x)+'" target="_blank">'+esc(x)+'</a>'}).join(' · ')+'</div>';
+  });
+}
+
+/* ④ 能力分级 */
+function renderCapability(a){
+  var svc=a.service||{}, readyCount=Object.keys(a.drives).filter(function(k){return a.drives[k].status==='ready'}).length;
+  var rows = [
+    ['真', '服务本体', '容器 / 8008 端口 / REST API / 任务与审计持久化 / 开机自启 —— 实测跑通', 'ok'],
+    ['真', '决策引擎', '契约两层化（硬门禁 + 偏好排序）、次一档降档、逐任务目标地址、四步取源链（115→磁力→阿里多候选命中即止→夸克类型门控兜底）、证据闸、作品笔记闭环 —— 全量回归通过', 'ok'],
+    ['真', '执行层对接', 'OpenList 服务探活 / 列盘真实请求；试跑生成将下发的 /api/fs/copy 指令 —— 不伪造', 'ok'],
+    ['真', '职责收窄', '不接管 LitePan / CloudDrive2、不挂本地网盘文件夹、不持有网盘账号凭据', 'ok'],
+    ['真', '作品笔记', '每次试跑前读 / 跑完确定性写回，存 state.json；169 项回归通过', 'ok'],
+    ['真', '巡检与通知', '每日最多 6 时间点 + 并发控制 + claim 去重 + 补跑；主渠道 Server酱 Turbo（免实名），共 5 渠道可插拔', 'ok'],
+    ['真', '规则预筛', '六条纯规则：剔除预告/花絮/年份不符/集数类型不符；跨语种、无年份自动放行，零境外依赖', 'ok'],
+    ['真', '凭据脱敏', 'GET 接口不回显任何 Token / SendKey / Webhook / 管理口令，审计日志只记键名', 'ok'],
+    ['真', '写接口鉴权', '管理口令：所有 POST/DELETE 强制 Bearer，公网裸奔也无法对网盘下发写指令', 'ok'],
+    ['真', 'L3 真实下发', 'v0.10 四步链：阿里多候选逐个 /api/fs/copy + 秒传观察窗 → 首个 HIT 搜索截止 → 全 MISS 才夸克兜底（剧集自动 / 影片 hold / forceRelay）→ /api/fs/get 回读；verified 才算落盘（见 ⑫）', 'ok'],
+    ['演示', '资源与哈希数据', '片名、候选资源、115 哈希索引均为离线 demo-data.js；真实文件名需从 OpenList 浏览选择', 'warn'],
+    ['未接入', '真实召回', '盘搜 / 海搜 / TMDB 未接，应用不会自己上网找片 —— 找片仍在人工或外部', 'warn']
+  ];
+  var h='<table><tr><th>性质</th><th>模块</th><th>说明</th></tr>'+rows.map(function(r){
+    return '<tr><td>'+pill(r[0],r[3])+'</td><td><b>'+esc(r[1])+'</b></td><td>'+esc(r[2])+'</td></tr>';
+  }).join('')+'</table>';
+    var level=!a.tokenPresent?0:(svc.reachable?(readyCount===3?2:1):0);
+  var pathsOk=Object.keys(a.drives).every(function(k){return (a.drives[k].path||'').indexOf('/')===0 && a.drives[k].path!=='/';});
+  h+='<div style="margin-top:12px;padding:10px 14px;background:#010409;border-radius:6px;font-size:12.5px">'+
+    '当前等级：<b>L'+level+'</b> ｜ OpenList '+(svc.reachable?'可达':'未通')+' ｜ 盘就绪 <b>'+readyCount+'/3</b> ｜ Token <b>'+(a.tokenPresent?'已配置':'未配置')+'</b> ｜ 盘路径 <b>'+(pathsOk?'已指向真实挂载':'仍是根目录 /，需点①「填入实测路径」')+'</b><br>'+
+    '<span style="color:var(--dim)">L0 纯演示 → L1 服务可达 → L2 盘路径齐备；<b>L3 是执行开关（v0.10 四步取源链，见 ⑫ 开启 + 管理口令）</b>，不参与探测分级。simulation 不伪造落盘；real 只有 115 目标回读成功才宣称落盘。</span></div>';
+  document.getElementById('capability').innerHTML=h;
+}
+
+/* ⑤ 指令预览 */
+function preview(){
+  var s=document.getElementById('p-sce').value;
+  document.getElementById('preview').textContent='生成中…';
+  return api('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario:s})})
+    .then(function(d){
+      var r=d.result||{}, pc=d.plannedCommand||{};
+      var h='<div class="kv"><span>引擎终态</span><b>'+esc(r.state||'—')+'</b></div>'+
+        '<div class="kv"><span>决策动作</span><b>'+esc((r.route&&r.route.action)||'—')+'</b></div>'+
+        '<div class="kv"><span>将下发</span><b>'+esc(pc.api||'（本次无需跨盘动作）')+'</b></div>'+
+        (pc.strategy?'<div class="kv"><span>转存方式</span><b>'+esc(pc.strategy.label)+' ｜ 判定方 '+esc(pc.strategy.decidedBy)+'</b></div>':'')+
+        '<div class="kv"><span>是否执行</span><b>'+pill('否 · simulation','warn')+'</b></div>';
+      if(pc.body) h+='<pre>'+esc(JSON.stringify(pc.body,null,2))+'</pre>';
+      h+='<div style="font-size:12px;color:var(--dim);margin-top:8px">'+esc(pc.note||pc.reason||'')+'</div>';
+      document.getElementById('preview').innerHTML=h;
+    });
+}
+
+function loadHealth(){
+  return api('/api/health').then(function(h){
+    document.getElementById('dd').textContent=h.dataDir;
+    var rows=[
+      ['应用',h.app+' v'+h.version],['执行层',h.executor||'—'],['Node',h.node],['监听端口',h.port],
+      ['认证',h.auth==='none'?'关闭（裸奔）':'Bearer（写接口强制）'],
+      ['L3 真实执行',h.l3?(h.l3.enabled?'已开启':'关闭（默认）'):'—'],['运行时间',h.uptimeSec+' s'],
+      ['数据目录可写',h.dataWritable?'是':'否'],['任务 / 运行',h.tasks+' / '+h.runs],
+      ['引擎已加载',h.engineLoaded?'是':'否']
+    ];
+    document.getElementById('health').innerHTML=rows.map(function(r){
+      return '<div class="card" style="margin:0"><div class="kv"><span>'+r[0]+'</span><b>'+esc(r[1])+'</b></div></div>';
+    }).join('');
+  });
+}
+
+/* ⑦ 作品笔记 */
+function loadNotes(){
+  return api('/api/notes').then(function(d){
+    var keys=d.summaries||[];
+    var rows=keys.map(function(s){
+      return '<tr><td><b>'+esc(s.title||s.key)+'</b><br><span class="badge">'+esc(s.key)+'</span></td>'+
+        '<td>'+pill(s.lastState||'—',s.lastState==='OBTAINED'?'ok':'warn')+'</td>'+
+        '<td>'+s.runCount+'</td><td>'+s.negativeKeywords+'</td><td>'+s.denylist+'</td>'+
+        '<td>'+s.preferredGroups+'</td><td>'+s.aliases+'</td>'+
+        '<td><button onclick="editNote(\''+esc(s.key)+'\')">编辑</button> '+
+        '<button onclick="delNote(\''+esc(s.key)+'\')">删除</button></td></tr>';
+    }).join('');
+    document.getElementById('notes').innerHTML=
+      (rows?'<table><tr><th>作品</th><th>上次状态</th><th>运行</th><th>低召回词</th><th>假资源</th><th>好字幕组</th><th>别名</th><th>操作</th></tr>'+rows+'</table>'
+           :'<div class="badge">暂无笔记。到 ⑤ 试跑或 ⑥ 执行任务后，由代码自动写回。</div>')+
+      '<div class="row" style="margin-top:12px">'+
+        '<input id="n-key" placeholder="作品名（新笔记用，如：沙丘2）" style="flex:2">'+
+        '<input id="n-aliases" placeholder="片名别名，逗号分隔（低召回词换词用）" style="flex:3">'+
+        '<input id="n-groups" placeholder="好字幕组，逗号分隔" style="flex:2">'+
+        '<button class="primary" id="btn-note-save">新增/合并</button></div>'+
+      '<div style="font-size:12px;color:var(--dim);margin-top:8px" id="note-msg"></div>';
+    document.getElementById('btn-note-save').onclick=saveNote;
+    return d;
+  });
+}
+function saveNote(){
+  var key=document.getElementById('n-key').value.trim();
+  var aliases=document.getElementById('n-aliases').value.split(/[,，]/).map(function(x){return x.trim();}).filter(Boolean);
+  var groups=document.getElementById('n-groups').value.split(/[,，]/).map(function(x){return x.trim();}).filter(Boolean);
+  if(!key){document.getElementById('note-msg').textContent='请填作品名';return;}
+  var contract={title:key,year:'',type:'movie'};
+  return api('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({contract:contract,patch:{aliases:aliases,preferredGroups:groups}})})
+    .then(function(){document.getElementById('note-msg').textContent='✓ 已合并到作品笔记';return loadNotes();});
+}
+function editNote(key){
+  var v=window.prompt('给《'+key+'》追加片名别名（逗号分隔）：');
+  if(v==null)return;
+  var aliases=v.split(/[,，]/).map(function(x){return x.trim();}).filter(Boolean);
+  return api('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({key:key,patch:{aliases:aliases}})}).then(loadNotes);
+}
+function delNote(key){
+  if(!window.confirm('删除《'+key+'》的全部笔记？'))return;
+  return api('/api/notes',{method:'DELETE',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({key:key})}).then(loadNotes);
+}
+
+/* ⑧ 巡检与通知 */
+var PATROL_STATE=null, CHANNELS_STATE=null;
+function renderPatrolForm(p){
+  PATROL_STATE=p;
+  var n=p.patrol.notify||{}, pres=n._present||{};
+  var secretRow=[
+    {k:'token',label:'PushPlus Token',show:'channel==="pushplus"'},
+    {k:'sendKey',label:'Server酱 SendKey',show:'channel==="serverchan"'},
+    {k:'appToken',label:'WxPusher appToken,UID',show:'channel==="wxpusher"'},
+    {k:'webhook',label:'Webhook 完整 URL',show:'channel==="wecom"||channel==="webhook"'}
+  ];
+  var h='<div class="row">'+
+    '<div style="flex:1"><label class="badge">启用巡检</label><select id="p-enabled">'+
+      '<option value="0"'+(p.patrol.enabled?'':' selected')+'>关闭（默认）</option>'+
+      '<option value="1"'+(p.patrol.enabled?' selected':'')+'>启用</option></select></div>'+
+    '<div style="flex:2"><label class="badge">每日时间点（最多 6 个，逗号分隔 HH:mm）</label>'+
+      '<input id="p-times" value="'+esc((p.patrol.dailySweepTimes||[]).join(', '))+'" placeholder="06:00, 12:30, 20:00"></div>'+
+    '<div style="flex:1"><label class="badge">同时处理几部作品（1–'+p.limits.maxConcurrentRuns+'）</label>'+
+      '<input id="p-conc" type="number" min="1" max="'+p.limits.maxConcurrentRuns+'" value="'+p.patrol.maxConcurrentRuns+'"></div>'+
+    '<div style="flex:1"><label class="badge">错过补跑</label><select id="p-catchup">'+
+      '<option value="1"'+(p.patrol.catchUpMissed!==false?' selected':'')+'>是（合并成一条）</option>'+
+      '<option value="0"'+(p.patrol.catchUpMissed===false?' selected':'')+'>否</option></select></div>'+
+  '</div>';
+  h+='<div class="row" style="margin-top:10px">'+
+    '<div style="flex:1"><label class="badge">通知渠道</label><select id="p-channel">'+
+      (CHANNELS_STATE?CHANNELS_STATE.channels:[]).map(function(c){
+        return '<option value="'+c.id+'"'+(n.channel===c.id?' selected':'')+'>'+esc(c.label)+'</option>';
+      }).join('')+'<option value="none"'+(n.channel==='none'?' selected':'')+'>不推送</option></select></div>'+
+    '<div style="flex:2"><label class="badge">推送凭据（留空 = 保留已配置，GET 不回显）</label>'+
+      '<input id="p-secret" type="password" placeholder="'+esc(secretLabel(n.channel))+'"></div>'+
+    '<div style="flex:1"><label class="badge">巡检合并成一条摘要</label><select id="p-digest">'+
+      '<option value="1"'+(n.dailyDigest!==false?' selected':'')+'>是（不刷屏）</option>'+
+      '<option value="0"'+(n.dailyDigest===false?' selected':'')+'>否</option></select></div>'+
+    '<div style="flex:1"><label class="badge">任务级事件逐条推</label><select id="p-taskevents">'+
+      '<option value="0"'+(n.onTaskEvents!==true?' selected':'')+'>否（推荐）</option>'+
+      '<option value="1"'+(n.onTaskEvents===true?' selected':'')+'>是（24h 去重）</option></select></div>'+
+  '</div>';
+  h+='<div style="font-size:12px;color:var(--dim);margin-top:8px">'+
+    '当前凭据状态：'+Object.keys(pres).map(function(k){return esc(k)+'='+(pres[k]?'已配置':'未配置');}).join('　')+
+    '　｜　'+esc(p.secretRule)+'</div>';
+  var hasSendKey=Object.keys(pres).some(function(k){return /sendKey/i.test(k)&&pres[k];});
+  if(n.channel==='serverchan'&&!hasSendKey){
+    h+='<div style="font-size:12px;color:var(--warn);margin-top:6px">⚠ 尚未配置 Server酱 SendKey：巡检不会推送，也不会报错或伪造成功。填 key → 保存巡检配置 → 点「发一条测试消息」验证。</div>';
+  }
+  if(p.errors&&p.errors.length)h+='<div style="color:var(--bad);font-size:12px;margin-top:6px">配置错误：'+esc(p.errors.join('；'))+'</div>';
+  document.getElementById('patrol-form').innerHTML=h;
+  document.getElementById('p-channel').onchange=function(){
+    document.getElementById('p-secret').placeholder=secretLabel(this.value);
+  };
+  loadPatrolRuns();
+}
+function secretLabel(ch){
+  return {pushplus:'PushPlus Token（32 位）',serverchan:'Server酱 SendKey（SCT 开头）',
+    wxpusher:'WxPusher appToken,UID',wecom:'企业微信群机器人 Webhook URL',
+    webhook:'完整 Webhook URL'}[ch]||'推送凭据';
+}
+function currentSecretKey(){
+  var ch=document.getElementById('p-channel').value;
+  return {pushplus:'token',serverchan:'sendKey',wxpusher:'appToken',wecom:'webhook',webhook:'webhook'}[ch]||'token';
+}
+function savePatrol(){
+  var body={
+    enabled:document.getElementById('p-enabled').value==='1',
+    dailySweepTimes:document.getElementById('p-times').value.split(/[,，]/).map(function(x){return x.trim();}).filter(Boolean),
+    maxConcurrentRuns:Number(document.getElementById('p-conc').value||1),
+    catchUpMissed:document.getElementById('p-catchup').value==='1',
+    tickSeconds:30,
+    notify:{
+      channel:document.getElementById('p-channel').value,
+      dailyDigest:document.getElementById('p-digest').value==='1',
+      onTaskEvents:document.getElementById('p-taskevents').value==='1'
+    }
+  };
+  var secret=document.getElementById('p-secret').value.trim();
+  if(secret)body.notify[currentSecretKey()]=secret;
+  document.getElementById('patrol-msg').textContent='保存中…';
+  return api('/api/patrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({patrol:body})})
+    .then(function(d){
+      if(!d.ok){document.getElementById('patrol-msg').textContent='失败：'+d.errors.join('；');return;}
+      document.getElementById('patrol-msg').textContent='✓ 已保存（凭据保留 '+(d.secretChanged||[]).length+' 项新增）';
+      return loadPatrol();
+    });
+}
+function loadPatrol(){
+  return api('/api/patrol').then(function(p){
+    renderPatrolForm(p);
+    return p;
+  });
+}
+function loadChannels(){
+  return api('/api/channels').then(function(d){
+    CHANNELS_STATE=d;
+    var rows=d.channels.map(function(c){
+      return '<tr><td><b>'+esc(c.label)+'</b>'+(c.recommended?' '+pill('推荐','ok'):'')+'</td>'+
+        '<td>'+esc(c.quota)+'</td><td>'+(c.needRealName?'需实名':'免实名')+'</td>'+
+        '<td><ol style="margin:0;padding-left:16px">'+c.signup.map(function(s){return '<li>'+esc(s)+'</li>';}).join('')+'</ol>'+
+        '<div class="badge">'+esc(c.note)+'</div></td></tr>';
+    }).join('');
+    document.getElementById('channels').innerHTML='<div class="subhead">渠道对比与注册指引</div>'+
+      '<table><tr><th>渠道</th><th>免费额度</th><th>实名</th><th>注册步骤</th></tr>'+rows+'</table>'+
+      '<div style="font-size:12px;color:var(--warn);margin-top:8px">'+esc(d.safety)+'</div>';
+    return d;
+  });
+}
+/* ⑨ 规则版候选身份预筛 */
+var PREFILTER_STATE=null;
+function loadPrefilter(){
+  return api('/api/prefilter').then(function(d){
+    PREFILTER_STATE=d;
+    var rows=d.rules.map(function(r){
+      return '<tr><td><b>'+esc(r.label)+'</b></td><td>'+esc(r.id)+'</td><td>'+r.confidence+'</td><td>'+esc(r.desc)+'</td></tr>';
+    }).join('');
+    document.getElementById('prefilter').innerHTML=
+      '<div class="hl" style="margin-bottom:10px">当前：<b>'+(d.enabled?'已启用':'已停用')+'</b> ｜ 规则 '+d.rules.length+' 条 ｜ v'+esc(d.version)+
+      ' ｜ 纯规则、零境外依赖、宁可放过不可误杀。'+
+      '<br>定位：召回 → <b>身份预筛</b> → 注册表 → 格式门禁。被剔除的是「不是这部片」的噪声（预告 / 花絮 / 年份不符…），不计入「有资源但格式不符」。'+
+      '<br>保守设计：跨语种、无年份、短标题一律放行；关掉后行为与 v0.6.0 完全一致。</div>'+
+      '<table><tr><th>规则</th><th>ID</th><th>置信度</th><th>说明</th></tr>'+rows+'</table>'+
+      '<div style="font-size:12px;color:var(--dim);margin-top:8px">'+esc(d.note)+'</div>';
+    return d;
+  });
+}
+function loadPatrolRuns(){
+  return api('/api/patrol/runs').then(function(d){
+    var runs=d.runs||[];
+    document.getElementById('patrol-runs').innerHTML='<div class="subhead">最近巡检记录</div>'+
+      (runs.length?runs.slice(0,5).map(function(r){
+        return '<div class="kv"><span>'+esc(r.at)+' · '+esc(r.trigger)+' · '+esc(r.date)+'</span><b>'+
+          r.tasksScanned+' 重跑 / '+(r.degraded?r.degraded.recovered:0)+' 恢复 / '+(r.degraded?r.degraded.stillPending:0)+' 仍挂起 · '+r.durationMs+'ms'+
+          (r.notified?' · 推送'+(r.notified.ok?'成功':'失败'):'')+'</b></div>';
+      }).join(''):'<div class="badge">暂无巡检记录，点「立即试跑一次巡检」验证。</div>');
+  });
+}
+function notifyTest(){
+  document.getElementById('patrol-msg').textContent='发送测试消息中…';
+  var body={channel:document.getElementById('p-channel').value};
+  var secret=document.getElementById('p-secret').value.trim();
+  if(secret)body[currentSecretKey()]=secret;
+  return api('/api/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(d){
+      document.getElementById('patrol-msg').textContent=d.result.ok?'✓ 测试消息已发送，请看微信':('✗ 发送失败：'+d.result.detail);
+    });
+}
+function patrolRunNow(){
+  document.getElementById('patrol-msg').textContent='巡检试跑中…';
+  return api('/api/patrol/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(d){
+      var r=d.report;
+      document.getElementById('patrol-msg').textContent='✓ 巡检完成：'+r.tasksScanned+' 重跑 / '+r.degraded.recovered+' 恢复 / '+r.degraded.stillPending+' 仍挂起';
+      return loadPatrolRuns();
+    });
+}
+
+function loadTasks(){
+  return api('/api/tasks').then(function(d){
+    document.getElementById('tasks').innerHTML=d.tasks.length?d.tasks.map(function(t){
+      return '<div class="kv"><span><b>'+esc(t.title)+'</b> <span class="badge">'+esc(t.scenario)+' · '+esc(t.id)+'</span></span><span>'+
+        (t.lastRun?pill(t.lastRun.finalState||'已执行','ok'):pill('草稿','warn'))+
+        ' <button onclick="runTask(\''+t.id+'\')">执行</button> <button onclick="delTask(\''+t.id+'\')">删除</button></span></div>';
+    }).join(''):'<div class="badge">暂无任务</div>';
+    return api('/api/state');
+  }).then(function(s){
+    document.getElementById('runs').innerHTML=s.runs.length?s.runs.slice(0,5).map(function(r){
+      return '<div class="kv"><span>'+esc(r.at)+' · '+esc(r.title)+' <span class="badge">'+esc(r.scenario)+'</span></span><b>'+esc(r.finalState)+' / '+r.steps+' 步</b></div>';
+    }).join(''):'—';
+    return api('/api/audit');
+  }).then(function(a){
+    document.getElementById('audit').textContent=a.lines.length?a.lines.slice(-30).join('\n'):'（无记录）';
+  });
+}
+
+function runTask(id){
+  api('/api/tasks/'+id+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(o){loadTasks();alert('执行完成：\n状态 '+(o.result&&o.result.state)+'\n'+o.notice)});
+}
+function delTask(id){api('/api/tasks/'+id,{method:'DELETE'}).then(loadTasks)}
+
+document.getElementById('btn-new').onclick=function(){
+  var t=document.getElementById('t-title').value.trim(),s=document.getElementById('t-sce').value;
+  api('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t||'新任务',scenario:s})})
+    .then(function(){document.getElementById('t-title').value='';loadTasks();loadNotes()});
+};
+/* ==================== ⑫ L3 真实下发 ==================== */
+var POLL_TIMER=null;
+function l3msg(t){document.getElementById('l3-msg').textContent=t}
+function loadL3(){
+  return api('/api/l3').then(function(d){
+    L3_STATE=d;
+    var order=(d.strategy&&d.strategy.order)?d.strategy.order.join(' → '):'';
+    var mode=(d.strategy&&d.strategy.mode)||'two-stage-fallback';
+    document.getElementById('l3-status').innerHTML=
+      '<div class="kv"><span>L3 开关</span><b>'+pill(d.enabled?'已开启':'关闭（默认）',d.enabled?'ok':'warn')+'</b></div>'+
+      '<div class="kv"><span>管理口令</span><b>'+pill(d.tokenConfigured?'已配置':'缺失',d.tokenConfigured?'ok':'bad')+'</b></div>'+
+      '<div class="kv"><span>OpenList Token</span><b>'+pill(d.openlistTokenPresent?'已配置':'未配置',d.openlistTokenPresent?'ok':'bad')+'</b></div>'+
+      '<div class="kv"><span>回读超时</span><b>'+Math.round(d.verifyTimeoutMs/1000)+' s</b></div>'+
+      '<div class="kv"><span>秒传观察窗</span><b>'+Math.round((d.rapidWindowMs||15000)/1000)+' s</b></div>'+
+      '<div class="kv"><span>执行策略</span><b>'+pill(mode==='four-step-chain'?'四步取源链':'两段式兜底','acc')+'</b></div>'+
+      '<div style="font-size:12px;color:var(--acc);margin-top:6px;line-height:1.8">'+
+        (d.strategy&&d.strategy.order?d.strategy.order.map(esc).join('<br>'):esc(order))+'</div>'+
+      (mode==='four-step-chain'?'<div style="font-size:11.5px;color:var(--dim);margin-top:4px">'+
+        '4 类候选并发备料 · 首个命中即搜索截止 · 类型门控：剧集自动 / 影片默认不走夸克（forceRelay 强制）</div>':'')+
+      '<div class="kv"><span>历史真实执行</span><b>'+d.executions+' 次</b></div>'+
+      '<div style="font-size:12px;color:var(--dim);margin-top:8px">'+esc(d.honestBoundary||'')+'</div>';
+    document.getElementById('l3-constraints').innerHTML='<b>执行约束：</b><br>'+
+      (d.constraints||[]).map(function(x,i){return (i+1)+'. '+esc(x)}).join('<br>');
+    return api('/api/config').then(function(c){
+      var cfg=c.config||{};
+      var P_ALI=cfg.CINE_OPENLIST_PATH_ALI||'/vol1/1000/Openlist/阿里云盘';
+      var P_QK=cfg.CINE_OPENLIST_PATH_QUARK||'/vol1/1000/Openlist/夸克';
+      var P_115=cfg.CINE_OPENLIST_PATH_115||'/vol1/1000/Openlist/115';
+      var ali=document.getElementById('ex-ali-dir'), qk=document.getElementById('ex-quark-dir'),
+          dd=document.getElementById('ex-dst-dir'), sd=document.getElementById('ex-src-dir'),
+          dds=document.getElementById('ex-dst-dir-single'),
+          fq=document.getElementById('ex-fs-quark-dir'), fd=document.getElementById('ex-fs-dst-dir');
+      if(!ali.value) ali.value=P_ALI;
+      if(!qk.value) qk.value=P_QK;
+      if(!dd.value) dd.value=P_115;
+      if(!sd.value) sd.value=P_QK;
+      if(!dds.value) dds.value=P_115;
+      if(!fq.value) fq.value=P_QK;
+      if(!fd.value) fd.value=P_115;
+      /* 四步链默认 2 个阿里候选目录，用实测挂载根填充 */
+      if(!document.getElementById('ali-cand-list').children.length){
+        addAliCand(P_ALI); addAliCand(P_ALI);
+      }
+    }).then(loadExecutions);
+  });
+}
+function setL3(on){
+  return api('/api/l3',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:on})})
+    .then(function(d){
+      if(d.__unauthorized){l3msg('✗ 口令无效或未填，请先在顶部保存');return}
+      l3msg(d.ok?(on?'✓ 已开启 L3':'✓ 已关闭 L3'):('✗ '+(d.error||'失败')));
+      return loadL3();
+    });
+}
+/* 参数化浏览：drive=盘标识，dirInput=对应目录输入框 id，label=提示名 */
+function browse(drive,dirInput,label){
+  var path=document.getElementById(dirInput).value.trim();
+  var box=document.getElementById('browse-result');
+  box.textContent='读取中…（'+(label||drive)+'）';
+  return api('/api/openlist/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({drive:drive,path:path})})
+    .then(function(d){
+      if(d.__unauthorized){box.textContent='✗ 未授权：请先在顶部填管理口令';return}
+      if(!d.ok){box.textContent='✗ '+(d.error||d.detail||'读取失败');return}
+      var files=(d.entries||[]).filter(function(e){return !e.isDir});
+      var dirs=(d.entries||[]).filter(function(e){return e.isDir});
+      var h='<div style="font-size:12px;color:var(--dim);margin-bottom:8px">['+esc(label||drive)+'] 路径 <code>'+esc(d.path)+'</code> ｜ 文件 '+files.length+' ｜ 子目录 '+dirs.length+'</div>';
+      if(dirs.length) h+='<div style="font-size:12px;margin-bottom:6px">子目录（点击进入）： '+dirs.map(function(x){
+        return '<a href="#" data-dir="'+esc(d.path.replace(/\/+$/,'')+'/'+x.name)+'" class="browse-dir">'+esc(x.name)+'/</a>';
+      }).join(' · ')+'</div>';
+      if(!files.length) h+='<div style="color:var(--dim);font-size:12px">该目录没有文件。</div>';
+      else h+=files.map(function(x){
+        return '<label style="display:block;font-size:12.5px;padding:2px 0"><input type="checkbox" class="ex-file" value="'+esc(x.name)+'"> '+esc(x.name)+' <span class="badge">'+(x.size?(x.size/1048576).toFixed(1)+' MB':'')+'</span></label>';
+      }).join('');
+      box.innerHTML=h;
+      Array.prototype.forEach.call(box.querySelectorAll('.browse-dir'),function(a){
+        a.onclick=function(ev){ev.preventDefault();document.getElementById(dirInput).value=a.getAttribute('data-dir');browse(drive,dirInput,label)};
+      });
+    });
+}
+/* ⑫ 执行模式：三态 four-step / two-stage / single */
+function exMode(){return (document.getElementById('ex-mode')||{}).value||'four-step'}
+
+/* 动态阿里候选目录行（四步链 ③ 多候选逐个哈希试探） */
+var ALI_SEQ=0;
+function addAliCand(dir){
+  var list=document.getElementById('ali-cand-list');
+  if(!list)return;
+  var n=++ALI_SEQ, inpId='ali-cand-'+n;
+  var row=document.createElement('div');
+  row.className='row ali-cand';
+  row.style.cssText='margin-top:6px;align-items:center';
+  row.innerHTML=
+    '<span style="min-width:74px;font-size:12px;color:var(--dim)">候选 #'+n+'</span>'+
+    '<input id="'+inpId+'" class="ali-cand-dir" placeholder="阿里候选目录（OpenList 虚拟路径）" value="'+esc(dir||'')+'" style="flex:2;min-width:240px">'+
+    '<button type="button" class="ali-cand-browse">浏览</button>'+
+    '<button type="button" class="ali-cand-del">删除</button>';
+  list.appendChild(row);
+  row.querySelector('.ali-cand-browse').onclick=function(){
+    browse('aliyun',inpId,'阿里候选#'+n).catch(function(e){document.getElementById('browse-result').textContent='失败：'+e.message});
+  };
+  row.querySelector('.ali-cand-del').onclick=function(){ if(row.parentNode)row.parentNode.removeChild(row); };
+  return row;
+}
+function collectAliDirs(){
+  return Array.prototype.map.call(
+    document.querySelectorAll('#ali-cand-list .ali-cand-dir'),
+    function(inp){return inp.value.trim();}
+  ).filter(Boolean);
+}
+function syncMode(){
+  var m=exMode();
+  document.getElementById('four-step-box').style.display=m==='four-step'?'':'none';
+  document.getElementById('two-stage-box').style.display=m==='two-stage'?'':'none';
+  document.getElementById('single-box').style.display=m==='single'?'':'none';
+  document.getElementById('ex-mode-hint').textContent= m==='four-step'
+    ? '4 类资源同时找、取源判定按 ①→②→③→④；阿里多候选命中即截止，影片默认不走夸克'
+    : m==='two-stage'
+      ? 'v0.9 兼容链：阿里单源先对哈希，MISS 立即夸克兜底，阿里那条后台不中断'
+      : 'v0.8 行为：从源盘直接复制到目标盘，不做哈希试探';
+}
+function executeReal(){
+  var names=Array.prototype.map.call(document.querySelectorAll('.ex-file:checked'),function(c){return c.value});
+  var box=document.getElementById('execute-result');
+  if(!names.length){box.textContent='✗ 请先在上方勾选至少一个真实文件（文件名需在各源目录下都存在）';return Promise.resolve()}
+  var payload, confirmMsg, m=exMode();
+  if(m==='four-step'){
+    var allAliRows=Array.prototype.map.call(document.querySelectorAll('#ali-cand-list .ali-cand-dir'),function(i){return i.value.trim();});
+    var aliDirs=allAliRows.filter(Boolean);
+    var qkDir=document.getElementById('ex-fs-quark-dir').value.trim();
+    var fsDst=document.getElementById('ex-fs-dst-dir').value.trim();
+    var fsType=document.getElementById('ex-fs-type').value;
+    var fsForce=document.getElementById('ex-fs-force').checked;
+    var fsRw=parseInt(document.getElementById('ex-fs-rapid-window').value,10);
+    if(!aliDirs.length){box.textContent='✗ 请至少添加一个阿里候选目录（③ 阿里多候选逐个哈希试探）';return Promise.resolve()}
+    if(allAliRows.length!==aliDirs.length){box.textContent='✗ 有 '+(allAliRows.length-aliDirs.length)+' 个阿里候选目录为空：请填写或点「删除」移除后再执行（空目录不会被静默跳过）';return Promise.resolve()}
+    payload={confirm:true,names:names,dstDrive:'115',dstDir:fsDst,
+      aliCandidates:aliDirs.map(function(d){return {srcDir:d,names:names.slice()};}),
+      type:fsType,forceRelay:fsForce,
+      title:document.getElementById('ex-fs-title').value.trim()};
+    if(qkDir)payload.fallback={srcDrive:'quark',srcDir:qkDir,names:names.slice()};
+    if(fsRw>=2000&&fsRw<=120000)payload.rapidWindowMs=fsRw;
+    var typeLabel=fsType==='movie'?'影片':(fsType==='anime'?'动漫':'剧集');
+    var gateTxt=fsType==='movie'
+      ?(fsForce?'forceRelay 强制放行夸克':'默认不走夸克，将挂起 relay_held')
+      :'剧集/动漫自动兜底、无需确认';
+    confirmMsg='确认【四步取源链】真实下发？\n\n'
+      +'① 115 直源 / ② 磁力离线：真实层不走跨盘复制（如实标注）\n'
+      +'③ 阿里 '+aliDirs.length+' 个候选目录逐个对哈希，首个命中即【搜索截止】（剩余候选与夸克都不动）\n'
+      +'④ 全部 MISS 才夸克 download→upload；当前类型='+typeLabel+' → '+gateTxt+'\n'
+      +(qkDir?'':'⚠ 未填夸克兜底目录：全 MISS 时将挂起 relay_held\n')
+      +'\n目标目录：'+fsDst+'\n文件数：'+names.length+'（各源目录需同名）\n这会真实写入网盘，不可撤销。';
+  }else if(m==='two-stage'){
+    var aliDir=document.getElementById('ex-ali-dir').value.trim();
+    var qkDir2=document.getElementById('ex-quark-dir').value.trim();
+    var dstDir=document.getElementById('ex-dst-dir').value.trim();
+    var rw=parseInt(document.getElementById('ex-rapid-window').value,10);
+    payload={confirm:true,srcDrive:'aliyun',srcDir:aliDir,dstDrive:'115',dstDir:dstDir,names:names,
+      fallback:{srcDrive:'quark',srcDir:qkDir2,names:names.slice()},
+      title:document.getElementById('ex-title').value.trim()};
+    if(rw>=2000&&rw<=120000)payload.rapidWindowMs=rw;
+    confirmMsg='确认两段式真实下发？\n\n① 先发阿里 '+names.length+' 个文件对哈希（命中即秒传，夸克不动）\n'
+      +'② 秒传未命中(MISS)：立即由夸克 download→upload 兜底到 115\n'
+      +'③ 阿里那条不中断、在后台继续上传\n\n目标目录：'+dstDir+'\n这会真实写入网盘，不可撤销。';
+  }else{
+    var srcD=document.getElementById('ex-src-drive').value, dstD=document.getElementById('ex-dst-drive').value;
+    payload={confirm:true,srcDrive:srcD,srcDir:document.getElementById('ex-src-dir').value.trim(),
+      dstDrive:dstD,dstDir:document.getElementById('ex-dst-dir-single').value.trim(),names:names,
+      title:document.getElementById('ex-title-single').value.trim()};
+    confirmMsg='确认单源真实下发？\n\n将把 '+names.length+' 个文件从 ['+srcD+'] 复制到 ['+dstD+']。\n这会真实写入网盘，不可撤销。';
+  }
+  if(!confirm(confirmMsg)) return Promise.resolve();
+  box.textContent='提交中…';
+  return api('/api/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(function(d){
+      if(d.__unauthorized){box.textContent='✗ 未授权：请先在顶部填管理口令';return}
+      if(!d.ok&&d.errors){box.innerHTML='<b style="color:var(--bad)">✗ 被拒绝</b><br>'+d.errors.map(esc).join('<br>');return}
+      if(!d.ok){box.textContent='✗ '+(d.error||'提交失败');return}
+      if(d.status==='verified'||d.deduplicated){box.textContent='已命中幂等记录 '+d.id+'（'+d.status+'），无需重复下发';loadExecutions();showExecution(d.id);return}
+      box.textContent='已提交 '+d.id+'，后台执行中，正在轮询回读证据…';
+      pollExecution(d.id);
+    });
+}
+function pollExecution(id){
+  if(POLL_TIMER)clearInterval(POLL_TIMER);
+  var tries=0;
+  POLL_TIMER=setInterval(function(){
+    tries++;
+    api('/api/execute?id='+encodeURIComponent(id)).then(function(d){
+      var e=d.execution;if(!e)return;
+      if(e.status!=='running'||tries>120){clearInterval(POLL_TIMER);POLL_TIMER=null}
+      renderExecution(e);
+      if(e.status!=='running')loadExecutions();
+    });
+  },2000);
+}
+function renderExecution(e){
+  var box=document.getElementById('execute-result');
+  var stMap={verified:'ok',pending_verify:'warn',relay_held:'warn',running:'acc',failed:'bad',rejected:'bad'};
+  var st=stMap[e.status]||'bad';
+  var h='<div class="kv"><span>执行 ID</span><b>'+esc(e.id)+'</b></div>'+
+    '<div class="kv"><span>状态</span><b>'+pill(e.status,st)+'</b></div>'+
+    '<div class="kv"><span>模式</span><b>'+esc(e.fourStep?'四步取源链':(e.twoStage?'两段式':(e.mode||'real')))+'</b></div>';
+
+  /* ---- 四步取源链专属展示 ---- */
+  if(e.fourStep){
+    h+='<div style="margin-top:8px;padding:8px;border:1px solid #1f6feb;border-radius:6px">'+
+      '<b style="color:var(--acc);font-size:12.5px">四步取源链：① 115 → ② 磁力 → ③ 阿里多候选 → ④ 夸克</b>';
+    h+='<div class="kv"><span>内容类型 / forceRelay</span><b>'+esc(e.contentType||e.type||'—')+' / '+(e.forceRelay?'是':'否')+'</b></div>';
+    h+='<div class="kv"><span>阿里候选数</span><b>'+esc(String(e.aliCandidates||(e.aliProbes||[]).length||0))+'</b></div>';
+    if(e.aliProbes&&e.aliProbes.length){
+      h+='<div style="font-size:12px;margin-top:6px"><b>③ 阿里候选逐个哈希试探：</b></div>'+
+        e.aliProbes.map(function(p){
+          var reasonTxt=({RAPID_LANDED:'秒传命中',RAPID_TIMEOUT:'观察窗未落盘',COPY_REJECTED:'copy 被拒'})[p.reason]||p.reason||'';
+          return '<div class="kv"><span>候选 #'+esc(String(p.index))+'</span><b>'+
+            (p.result==='HIT'?pill('HIT · '+reasonTxt,'ok'):pill('MISS · '+reasonTxt,'warn'))+
+            (p.probes!=null?' <span class="badge">'+esc(String(p.probes))+' 次探测 / '+esc(String(p.elapsedMs))+' ms</span>':'')+'</b></div>';
+        }).join('');
+    }
+    h+='<div class="kv"><span>搜索截止 first-hit-wins</span><b>'+
+      (e.searchStopped?pill('是 · 剩余候选与夸克都不动','ok'):'否 · 全部 MISS')+'</b></div>';
+    if(e.rapid&&e.rapid.hitIndex)h+='<div class="kv"><span>首个命中候选</span><b>#'+esc(String(e.rapid.hitIndex))+'</b></div>';
+    h+='<div class="kv"><span>④ 夸克兜底</span><b>'+
+      (e.relayHeld?pill('挂起 relay_held','warn'):(e.fallbackTriggered?'已下发 download→upload':'未启动'))+'</b></div>';
+    if(e.heldReason)h+='<div style="font-size:12px;color:var(--warn);margin-top:4px">'+esc(e.heldReason)+'</div>';
+    var pre=(e.evidence&&e.evidence.concurrentPrecheck)||[];
+    if(pre.length)h+='<div style="font-size:12px;margin-top:6px"><b>并发存在性预检（找与用分离）：</b> '+
+      pre.map(function(p){return esc(p.tag)+(p.exists?' ✓':' ✗');}).join(' · ')+'</div>';
+    if(e.commands&&e.commands.length)h+='<div style="font-size:12px;margin-top:4px"><b>下发指令：</b>'+
+      e.commands.map(function(c){return '['+esc(c.tag)+'] '+esc(c.srcDrive||'')+' /api/fs/copy '+(c.executed?'✓已发':'○待发');}).join(' → ')+'</div>';
+    if(e.phases&&e.phases.length)h+='<div style="font-size:11.5px;color:var(--dim);margin-top:6px;white-space:pre-wrap">时间线：'+
+      e.phases.map(function(p){return esc(p.action);}).join(' → ')+'</div>';
+    h+='</div>';
+  }
+
+  /* ---- 两段式专属展示 ---- */
+  if(e.twoStage){
+    h+='<div style="margin-top:8px;padding:8px;border:1px solid #1f6feb;border-radius:6px">'+
+      '<b style="color:var(--acc);font-size:12.5px">两段式：阿里先对哈希 → MISS 夸克兜底</b>';
+    var rapid=e.rapid&&e.rapid.result;
+    h+='<div class="kv"><span>秒传观察窗</span><b>'+
+      (rapid==='HIT'?pill('HIT 命中·夸克不动','ok'):rapid==='MISS'?pill('MISS 未命中','warn'):pill('判读中','acc'))+'</b></div>';
+    if(e.rapid)h+='<div style="font-size:12px;color:var(--dim)">探测 '+esc(String(e.rapid.probes))+' 次 / '+esc(String(e.rapid.elapsedMs))+' ms'
+      +(e.rapid.reason?'（'+esc(e.rapid.reason)+'）':'')+'；判据=是否秒级落盘（行为推断）</div>';
+    h+='<div class="kv"><span>阿里弃用 aliDropped</span><b>'+(e.aliDropped?'是':'否')+'</b></div>'+
+      '<div class="kv"><span>触发夸克兜底</span><b>'+(e.fallbackTriggered?'是':'否')+'</b></div>'+
+      '<div class="kv"><span>阿里后台未中断</span><b>'+(e.primaryLinger?pill('primaryLinger·让它继续','warn'):'否')+'</b></div>';
+    if(e.commands&&e.commands.length)h+='<div style="font-size:12px;margin-top:4px"><b>下发指令：</b>'+
+      e.commands.map(function(c){return '['+esc(c.tag)+'] '+esc(c.srcDrive)+' /api/fs/copy '+(c.executed?'✓已发':'○待发');}).join(' → ')+'</div>';
+    if(e.phases&&e.phases.length)h+='<div style="font-size:11.5px;color:var(--dim);margin-top:6px;white-space:pre-wrap">时间线：'+
+      e.phases.map(function(p){return esc(p.action);}).join(' → ')+'</div>';
+    h+='</div>';
+  }
+
+  h+='<div class="kv"><span>已下发 /api/fs/copy</span><b>'+(e.executed?'是':'否')+'</b></div>'+
+    '<div class="kv"><span>回读次数</span><b>'+((e.verifyAttempts||[]).length)+'</b></div>';
+  if(e.error)h+='<div style="color:var(--warn);margin-top:6px">'+esc(e.error)+'</div>';
+  if(e.evidence&&e.evidence.primarySources)h+='<div style="margin-top:8px;font-size:12px"><b>阿里源：</b>'+
+    e.evidence.primarySources.map(function(c){return esc(c.name)+' '+(c.exists?'✓':'✗')}).join(' · ')+'</div>';
+  if(e.evidence&&e.evidence.fallbackSources)h+='<div style="margin-top:4px;font-size:12px"><b>夸克源：</b>'+
+    e.evidence.fallbackSources.map(function(c){return esc(c.name)+' '+(c.exists?'✓':'✗')}).join(' · ')+'</div>';
+  if(e.evidence&&e.evidence.sources)h+='<div style="margin-top:8px;font-size:12px"><b>源存在性：</b>'+
+    e.evidence.sources.map(function(c){return esc(c.name)+' '+(c.exists?'✓':'✗')}).join(' · ')+'</div>';
+  if(e.evidence&&e.evidence.landed!==undefined)h+='<div style="margin-top:6px;font-size:12px"><b>115 目标回读：</b>'+
+    (e.evidence.landed?'✓ 全部确认':'✗ 未确认（保持挂起）')+'</div>';
+  if(e.status==='pending_verify')h+='<div class="row" style="margin-top:10px"><button id="btn-recheck">重新回读复核</button></div>';
+  box.innerHTML=h;
+  var rc=document.getElementById('btn-recheck');
+  if(rc)rc.onclick=function(){recheck(e.id)};
+}
+function recheck(id){
+  return api('/api/execute/recheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})
+    .then(function(d){
+      document.getElementById('execute-result').textContent=d.verified?'✓ 复核通过，已解除挂起':('仍未见文件，保持挂起：'+(d.note||''));
+      return loadExecutions();
+    });
+}
+function loadExecutions(){
+  return api('/api/execute').then(function(d){
+    var list=d.executions||[];
+    if(!list.length){document.getElementById('execute-list').innerHTML='<span class="badge">暂无真实执行记录</span>';return}
+    document.getElementById('execute-list').innerHTML='<table><tr><th>时间</th><th>状态</th><th>源→目标</th><th>策略 / 秒传</th><th>文件</th><th>回读</th><th></th></tr>'+
+      list.map(function(x){
+        var tag, src;
+        if(x.fourStep){
+          tag=x.searchStopped?'四步·命中截止':(x.relayHeld?'四步·夸克挂起':(x.rapid==='MISS'?'四步·全MISS':'四步链'));
+          src='阿里×'+(x.aliCandidates||0)+((x.fallbackTriggered||x.forceRelay||x.contentType==='series')?'+夸克':'')+' → '+esc(x.dstDrive||'115');
+        }else if(x.twoStage){
+          tag=(x.rapid==='HIT'?'HIT·夸克未动':x.rapid==='MISS'?'MISS·夸克兜底':'两段式');
+          src=esc(x.srcDrive)+'+夸克 → '+esc(x.dstDrive);
+        }else{
+          tag='单源';
+          src=esc(x.srcDrive)+' → '+esc(x.dstDrive);
+        }
+        var stCls=x.status==='verified'?'ok':((x.status==='pending_verify'||x.status==='relay_held')?'warn':'bad');
+        return '<tr><td>'+esc((x.at||'').slice(0,19).replace('T',' '))+'</td><td>'+
+          pill(x.status,stCls)+'</td>'+
+          '<td>'+src+'</td><td>'+esc(tag)+'</td>'+
+          '<td>'+esc((x.names||[]).join(', ')).slice(0,40)+'</td>'+
+          '<td>'+x.verifyAttempts+'</td><td><button onclick="showExecution(\''+esc(x.id)+'\')">详情</button></td></tr>';
+      }).join('')+'</table>';
+  });
+}
+function showExecution(id){
+  return api('/api/execute?id='+encodeURIComponent(id)).then(function(d){if(d.execution)renderExecution(d.execution)});
+}
+document.getElementById('btn-admin-key').onclick=function(){
+  setAdminKey(document.getElementById('admin-key').value.trim());
+  return api('/api/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(d){
+      document.getElementById('admin-msg').textContent=d.ok?'✓ 口令有效，已保存到本浏览器':'✗ 口令无效或未填写';
+      if(d.ok){document.getElementById('admin-key').value='';return loadL3()}
+    });
+};
+document.getElementById('btn-l3-on').onclick=function(){
+  setL3(true).catch(function(e){l3msg('失败：'+e.message)});
+};
+document.getElementById('btn-l3-off').onclick=function(){
+  setL3(false).catch(function(e){l3msg('失败：'+e.message)});
+};
+document.getElementById('ex-mode').onchange=syncMode;
+document.getElementById('btn-add-ali-cand').onclick=function(){addAliCand(document.getElementById('ex-ali-dir').value||'')};
+document.getElementById('btn-browse-fs-quark').onclick=function(){browse('quark','ex-fs-quark-dir','夸克兜底').catch(function(e){document.getElementById('browse-result').textContent='失败：'+e.message})};
+document.getElementById('btn-browse-ali').onclick=function(){browse('aliyun','ex-ali-dir','阿里主源').catch(function(e){document.getElementById('browse-result').textContent='失败：'+e.message})};
+document.getElementById('btn-browse-quark').onclick=function(){browse('quark','ex-quark-dir','夸克兜底').catch(function(e){document.getElementById('browse-result').textContent='失败：'+e.message})};
+document.getElementById('btn-browse').onclick=function(){var d=document.getElementById('ex-src-drive').value;browse(d,'ex-src-dir',d).catch(function(e){document.getElementById('browse-result').textContent='失败：'+e.message})};
+document.getElementById('btn-execute').onclick=function(){executeReal().catch(function(e){document.getElementById('execute-result').textContent='失败：'+e.message})};
+document.getElementById('btn-l3-refresh').onclick=function(){loadExecutions().catch(function(){})};
+syncMode();
+document.getElementById('btn-preview').onclick=function(){preview().then(loadNotes).catch(function(e){document.getElementById('preview').textContent='失败：'+e.message})};
+document.getElementById('btn-save-cfg').onclick=function(){saveConfig(false).catch(function(e){document.getElementById('cfg-msg').textContent='失败：'+e.message})};
+document.getElementById('btn-storages').onclick=function(){loadStorages().catch(function(e){document.getElementById('storages').textContent='失败：'+e.message})};
+document.getElementById('btn-apply-paths').onclick=function(){applyDefaults()};
+document.getElementById('btn-clear-cfg').onclick=function(){
+  if(confirm('确定清空 OpenList 服务配置？Token 也会被清除，需重新填写。')) saveConfig(true).catch(function(e){document.getElementById('cfg-msg').textContent='失败：'+e.message});
+};
+document.getElementById('btn-save-patrol').onclick=function(){savePatrol().catch(function(e){document.getElementById('patrol-msg').textContent='失败：'+e.message})};
+document.getElementById('btn-notify-test').onclick=function(){notifyTest().catch(function(e){document.getElementById('patrol-msg').textContent='失败：'+e.message})};
+document.getElementById('btn-patrol-run').onclick=function(){patrolRunNow().catch(function(e){document.getElementById('patrol-msg').textContent='失败：'+e.message})};
+document.getElementById('btn-prefilter-toggle').onclick=function(){
+  var next=PREFILTER_STATE&&PREFILTER_STATE.enabled?'0':'1';
+  return api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({CINE_PREFILTER_ENABLED:next})})
+    .then(function(){document.getElementById('prefilter-msg').textContent=next==='1'?'✓ 已启用':'✓ 已停用';return loadPrefilter();})
+    .catch(function(e){document.getElementById('prefilter-msg').textContent='失败：'+e.message});
+};
+
+/* ==================== v0.11.0 · 真实召回 + 网盘登录 ==================== */
+var LOGIN_TIMER=null;
+var LAST_RECALL=[];
+
+function loadRecallStatus(){
+  return api('/api/recall/sources').then(function(d){
+    var el=document.getElementById('recall-status');
+    if(!d.ok){
+      el.innerHTML=pill('盘搜不可达','bad')+' <span style="color:var(--dim)">'+esc(d.url||'')+' · '+esc(d.error||'')+'</span>';
+      return;
+    }
+    el.innerHTML=pill('盘搜可用','ok')+' <span style="color:var(--dim)">'+esc(d.url)
+      +' · 支持四源：夸克 / 阿里云盘 / 磁力链接 / 115 · 上游渠道 '+esc(String(d.channelsTotal||0))+' 个</span>';
+  }).catch(function(e){
+    document.getElementById('recall-status').textContent='读取召回状态失败：'+e.message;
+  });
+}
+
+function doRecall(){
+  var kw=document.getElementById('rc-kw').value.trim();
+  var year=document.getElementById('rc-year').value.trim();
+  var type=document.getElementById('rc-type').value;
+  var box=document.getElementById('rc-result');
+  if(!kw){box.textContent='先填片名';return Promise.resolve()}
+  box.textContent='搜索中…';
+  var q='/api/recall?kw='+encodeURIComponent(kw)+'&year='+encodeURIComponent(year)+'&type='+encodeURIComponent(type)+'&limit=40';
+  return api(q).then(function(d){
+    if(!d.ok){box.innerHTML=pill('召回失败','bad')+' '+esc(d.error||'');return}
+    var st=d.stats||{}, by=st.byDrive||{};
+    var head='<div style="font-size:12px;color:var(--dim);margin-bottom:8px">'
+      +esc(d.keyword)+' · 夸克 '+esc(String(by.quark||0))+' / 阿里 '+esc(String(by.aliyun||0))
+      +' / 磁力 '+esc(String(by.magnet||0))+' / 115 '+esc(String(by['115']||0))
+      +' · 丢弃：广告 '+esc(String((st.dropped||{}).ad||0))+'、重复 '+esc(String((st.dropped||{}).duplicate||0))
+      +'、非四源 '+esc(String((st.dropped||{}).notAllowed||0))+'</div>';
+    LAST_RECALL=d.candidates;
+    if(!d.candidates.length){box.innerHTML=head+pill('没有可用候选','warn');return}
+    var rows=d.candidates.map(function(c,i){
+      return '<div class="row" style="border-top:1px solid #21262d;padding:6px 0;align-items:flex-start">'
+        +'<span style="color:var(--dim);width:28px">'+(i+1)+'</span>'
+        +pill(c.driveLabel||c.drive,c.drive==='115'?'ok':(c.drive==='magnet'?'warn':'info'))
+        +'<span style="flex:1;min-width:240px;word-break:break-all">'+esc(c.title)+'</span>'
+        +'<span style="color:var(--dim);font-size:12px">'+esc(c.resolution||'-')+' · '+(c.sizeGB?esc(c.sizeGB+' GB'):'体积未知')+' · '+esc(c.postedAt||'')+'</span>'
+        +'</div>';
+    }).join('');
+    box.innerHTML=head+rows;
+  }).catch(function(e){box.innerHTML=pill('召回失败','bad')+' '+esc(e.message)});
+}
+
+function credPills(list){
+  var order=['115','quark','aliyun'];
+  return order.map(function(b){
+    var c=(list||[]).filter(function(x){return x.brand===b})[0]||{brand:b,connected:false,label:b};
+    if(!c.connected) return pill((c.label||b)+' 未登录','bad');
+    var probe=c.lastProbe&&c.lastProbe.ok?'自检OK':(c.lastProbe?'自检失败':'未自检');
+    return pill((c.label||b)+' '+esc(c.displayName||'已登录')+' · '+probe, c.lastProbe&&c.lastProbe.ok?'ok':'warn');
+  }).join(' ');
+}
+
+function loadCreds(){
+  return api('/api/credentials').then(function(d){
+    document.getElementById('cred-list').innerHTML=credPills(d.credentials);
+    var lines=(d.credentials||[]).filter(function(c){return c.connected&&c.lastProbe}).map(function(c){
+      return c.label+'：'+esc(c.lastProbe.detail||'')+(c.lastProbe.samples&&c.lastProbe.samples.length?('（前几项：'+esc(c.lastProbe.samples.join(' / '))+'）'):'');
+    });
+    document.getElementById('cred-list').innerHTML+= lines.length?('<div style="font-size:12px;color:var(--dim);margin-top:6px">'+lines.join('<br>')+'</div>'):'';
+  }).catch(function(e){document.getElementById('cred-list').textContent='读取凭据失败：'+e.message});
+}
+
+function setLoginMsg(text,bad){
+  var el=document.getElementById('lg-msg');
+  el.style.display='block';
+  el.innerHTML=(bad?pill('失败','bad'):pill('提示','info'))+' '+esc(text);
+}
+
+function stopLoginPoll(){ if(LOGIN_TIMER){clearInterval(LOGIN_TIMER);LOGIN_TIMER=null} }
+
+function startLogin(){
+  var brand=document.getElementById('lg-brand').value;
+  stopLoginPoll();
+  var box=document.getElementById('lg-box');
+  document.getElementById('lg-status').textContent='正在生成二维码…';
+  return api('/api/login/'+brand+'/start',{method:'POST'}).then(function(d){
+    if(!d.ok){setLoginMsg(d.error||'生成失败',true);return}
+    var sess=d.session;
+    box.style.display='block';
+    document.getElementById('lg-hint').textContent=sess.label+' · '+sess.hint+'（有效期 10 分钟）';
+    document.getElementById('lg-qr').src=sess.qrcodeSvgUrl+'&_='+Date.now();
+    document.getElementById('lg-status').textContent='等待扫码…';
+    LOGIN_TIMER=setInterval(function(){
+      api('/api/login/'+brand+'/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:sess.sid})})
+        .then(function(r){
+          if(!r){return}
+          if(r.status==='waiting'){document.getElementById('lg-status').textContent='等待扫码…';return}
+          if(r.status==='scanned'){document.getElementById('lg-status').textContent='已扫码，请在手机上确认';return}
+          if(r.status==='expired'){stopLoginPoll();document.getElementById('lg-status').textContent='二维码已过期，请重新生成';return}
+          if(r.status==='confirmed'){
+            stopLoginPoll();
+            document.getElementById('lg-status').textContent='已连接：'+(r.summary&&r.summary.displayName||'');
+            setLoginMsg('扫码成功，凭据已保存在服务端',false);
+            loadCreds();
+            return;
+          }
+          if(r.status==='error'){stopLoginPoll();setLoginMsg(r.error||'兑换失败',true);return}
+        })
+        .catch(function(e){stopLoginPoll();setLoginMsg('轮询失败：'+e.message,true)});
+    },2000);
+  }).catch(function(e){setLoginMsg(e.message,true)});
+}
+
+function testCred(){
+  var brand=document.getElementById('lg-brand').value;
+  return api('/api/credentials/'+brand+'/test',{method:'POST'}).then(function(d){
+    var p=d.probe||{};
+    setLoginMsg((p.ok?'自检通过：':'自检未通过：')+(p.detail||''),!p.ok);
+    loadCreds();
+  }).catch(function(e){setLoginMsg(e.message,true)});
+}
+
+function delCred(){
+  var brand=document.getElementById('lg-brand').value;
+  if(!confirm('解除 '+brand+' 的授权？服务端保存的凭据会被删除（不影响账号本身）。')) return Promise.resolve();
+  return api('/api/credentials/'+brand,{method:'DELETE'}).then(function(){
+    setLoginMsg('已解除授权',false);loadCreds();
+  }).catch(function(e){setLoginMsg(e.message,true)});
+}
+
+function cookieLogin(){
+  var brand=document.getElementById('lg-brand').value;
+  if(brand==='aliyun'){setLoginMsg('阿里不用 cookie 登录，请扫码',true);return Promise.resolve()}
+  var cookie=prompt('粘贴 '+brand+' 的 Cookie（浏览器开发者工具 → Network → 任意请求 → Cookie 请求头整段复制）');
+  if(!cookie) return Promise.resolve();
+  return api('/api/credentials/'+brand+'/cookie',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookie:cookie})})
+    .then(function(d){setLoginMsg(d.detail||'',!d.ok);loadCreds()})
+    .catch(function(e){setLoginMsg(e.message,true)});
+}
+
+/* ==================== v0.12.0 · 真实落盘 ==================== */
+function saveRowsHtml(rs){
+  return (rs||[]).map(function(r){
+    var cls=r.ok?(r.pending?'warn':'ok'):'bad';
+    var names=(r.files||[]).map(function(f){return f.name}).join(' / ');
+    return '<div style="border-top:1px solid #21262d;padding:7px 0">'
+      +pill(r.code||(r.ok?'已落盘':'失败'),cls)
+      +' <span style="color:var(--dim)">'+esc(r.sink||'-')+' · '+esc(r.method||'-')
+      +(r.verification?' · 回读 '+esc(r.verification.detail||''):'')+'</span>'
+      +(names?('<div style="font-size:12px;margin-top:4px;word-break:break-all">'+esc(names)+'</div>'):'')
+      +((r.hint||r.message)?('<div style="font-size:12px;color:var(--dim);margin-top:4px">'+esc(r.hint||r.message)+'</div>'):'')
+      +'</div>';
+  }).join('');
+}
+function loadSaveStatus(){
+  return api('/api/save/sinks').then(function(d){
+    var rules=(d.rules||[]).map(function(x){
+      return pill(x.when+' → '+x.then, x.available?'ok':'bad');
+    }).join(' ');
+    document.getElementById('save-status').innerHTML=
+      pill('目标目录：影契（可在下方改）','info')+' '+rules
+      +'<div style="font-size:12px;color:var(--dim);margin-top:6px">优先级：115 直存 > 阿里转存（可再经 OpenList 搬 115）> 磁力进 115 离线 > 夸克兜底。落盘后一定回读目录，接口说成功但读不到文件会标记失败。</div>';
+  }).catch(function(e){document.getElementById('save-status').textContent='读取落盘状态失败：'+e.message});
+}
+function saveCandidatePayload(){
+  return {url:document.getElementById('sv-url').value.trim(),password:document.getElementById('sv-pwd').value.trim(),title:''};
+}
+function doSaveParse(){
+  var box=document.getElementById('sv-result');
+  return api('/api/save/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(saveCandidatePayload())})
+    .then(function(d){
+      if(!d.ok){box.innerHTML=pill('无法转存','bad')+' '+esc(d.error||'');return}
+      var s=d.sink||{};
+      box.innerHTML=pill('可转存','ok')+' '+esc(d.link.brand)+' / '+esc(d.link.method)
+        +'（提取码：'+(d.link.passcode?'有':'无')+'） → '
+        +pill(s.sink?('落点 '+s.sink):'没有落点',s.sink?'ok':'bad')
+        +'<div style="color:var(--dim);font-size:12px;margin-top:6px">'+esc(s.reason||'')+'</div>';
+    }).catch(function(e){box.innerHTML=pill('解析失败','bad')+' '+esc(e.message)});
+}
+function doSaveRun(candidates){
+  var box=document.getElementById('sv-result');
+  if(!candidates.length){box.textContent='没有可转存的候选';return Promise.resolve()}
+  box.textContent='正在转存（串行 + 间隔防风控），请稍候…';
+  var body={candidates:candidates,targetDir:document.getElementById('sv-dir').value.trim()||'影契'};
+  return api('/api/save/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(d){
+      if(!d.results){box.innerHTML=pill('失败','bad')+' '+esc(d.error||'');return}
+      var s=d.summary||{};
+      box.innerHTML=pill('完成：成功 '+(s.saved||0)+' · 离线待完成 '+(s.pending||0)+' · 失败 '+(s.failed||0),s.failed?'warn':'ok')
+        +saveRowsHtml(d.results);
+    }).catch(function(e){box.innerHTML=pill('转存失败','bad')+' '+esc(e.message)});
+}
+function doSaveHistory(){
+  return api('/api/save/history').then(function(d){
+    var rs=(d.saves||[]).slice().reverse();
+    document.getElementById('sv-result').innerHTML=rs.length?saveRowsHtml(rs):'— 还没有落盘记录 —';
+  }).catch(function(e){document.getElementById('sv-result').textContent='读取历史失败：'+e.message});
+}
+
+document.getElementById('btn-recall').onclick=function(){doRecall()};
+document.getElementById('btn-save-parse').onclick=function(){doSaveParse()};
+document.getElementById('btn-save-one').onclick=function(){doSaveRun([saveCandidatePayload()])};
+document.getElementById('btn-save-recall').onclick=function(){doSaveRun(LAST_RECALL.slice(0,5))};
+document.getElementById('btn-save-history').onclick=function(){doSaveHistory()};
+document.getElementById('btn-login-start').onclick=function(){startLogin()};
+document.getElementById('btn-cred-test').onclick=function(){testCred()};
+document.getElementById('btn-cred-del').onclick=function(){delCred()};
+document.getElementById('btn-login-cookie').onclick=function(){cookieLogin()};
+loadRecallStatus().then(loadCreds).then(loadSaveStatus).catch(function(){});
+
+loadHealth()
+  .then(loadConfig)
+  .then(loadMatrix)
+  .then(loadChannels)
+  .then(loadPatrol)
+  .then(loadNotes)
+  .then(loadPrefilter)
+  .then(loadTasks)
+  .then(loadL3)
+  .catch(function(e){document.getElementById('notice').textContent='读取失败：'+e.message});
+</script>
+</body>
+</html>

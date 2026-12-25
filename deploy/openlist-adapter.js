@@ -50,7 +50,7 @@
    * 是 OpenList 里的**虚拟挂载路径**，不是飞牛本地文件夹、也不要求本地有映射。
    * 旧值（/115open 等）会让三盘都落到根目录 /，造成「三盘 ready」的假绿灯。 */
   var DEFAULT_CONFIG = {
-    baseUrl: 'http://192.168.0.3:5244',   // NAS 内网；若容器够不到可改 http://lo0.cc:5244
+    baseUrl: 'http://127.0.0.1:5244',   // NAS 内网；若容器够不到可改 http://your-nas.example.com:5244
     token: '',                            // OpenList 管理后台「设置 → 其他 → API Token」
     paths: {
       '115': '/vol1/1000/Openlist/115',

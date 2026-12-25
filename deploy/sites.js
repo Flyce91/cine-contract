@@ -29,7 +29,7 @@ var zlib = require('zlib');
 var VERSION = '3.1.0';
 var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 /* NAS 爬虫取页服务（cine-fetcher 容器）；可用配置 CINE_SITES_FETCHER_URL 覆盖 */
-var DEFAULT_FETCHER = 'http://192.168.0.3:8791';
+var DEFAULT_FETCHER = 'http://127.0.0.1:8791';
 
 function str(v) { return typeof v === 'string' ? v : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
 function newId() { return 'site' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
@@ -541,7 +541,7 @@ var framehdrSession = null; /* {host, jar, at} */
 
 /* 帧影在家庭宽带被 SNI 阻断（直连 ECONNRESET），须经 mihomo(7890) 代理。
  * node 手写 CONNECT 隧道 + TLS + HTTP/1.1，支持 GET/POST 与 cookie jar，自包含不依赖 cine-fetcher。 */
-var FRAMEHDR_PROXY = process.env.CINE_FRAMEHDR_PROXY || 'http://192.168.0.3:7890';
+var FRAMEHDR_PROXY = process.env.CINE_FRAMEHDR_PROXY || 'http://127.0.0.1:7890';
 
 /* 解码 HTTP/1.1 Transfer-Encoding: chunked 的响应体 */
 function decodeChunked(buf) {

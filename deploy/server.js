@@ -90,7 +90,7 @@ var STARTED = Date.now();
 
 /* v0.22.11 海报代理缓存与取图（经本地代理，手机端不用自己翻墙） */
 var IMG_CACHE = new Map();
-var IMG_PROXY = process.env.CINE_IMG_PROXY || '192.168.0.3:7890';
+var IMG_PROXY = process.env.CINE_IMG_PROXY || '127.0.0.1:7890';
 function proxyImage(imgUrl, res) {
   var hit = IMG_CACHE.get(imgUrl);
   if (hit) {
@@ -722,7 +722,7 @@ var LAST_PROBE = null;
 /* ------------------------------------------------- v0.11.0 召回与凭据 */
 /* 盘搜默认地址：NAS 上实测可用的实例。写在默认值里而不是硬编码调用处，
    是为了让「换一个盘搜实例」只需要改配置，不用改代码。 */
-var PANSOU_DEFAULT_URL = 'http://192.168.0.3:8888';
+var PANSOU_DEFAULT_URL = 'http://127.0.0.1:8888';
 
 function pansouUrl(cfg) {
   cfg = cfg || {};
@@ -5518,7 +5518,7 @@ function napcatInboxPath() { return path.join(DATA_DIR, 'napcat-inbox.jsonl'); }
 
 /* v0.22.7：主动调用 NapCat OneBot HTTP（容器内走宿主内网地址），用于设置页展示 QQ 状态。 */
 function napcatBase() {
-  return str(cfgGet('CINE_NAPCAT_URL', 'http://192.168.0.3:3000')).replace(/\/+$/, '');
+  return str(cfgGet('CINE_NAPCAT_URL', 'http://127.0.0.1:3000')).replace(/\/+$/, '');
 }
 function napcatCall(action, data) {
   return new Promise(function (resolve, reject) {
@@ -5576,7 +5576,7 @@ function napcatStatus() {
  *   ③ GetQuickLoginList 本机缓存过的账号；④ SetQuickLogin 一键登录（实打实登录成功）。
  * token 存在 state.config.CINE_NAPCAT_WEBUI_TOKEN（GET /api/config 不回显）。 */
 function napcatWebuiBase() {
-  return str(cfgGet('CINE_NAPCAT_WEBUI', 'http://192.168.0.3:6099')).replace(/\/+$/, '');
+  return str(cfgGet('CINE_NAPCAT_WEBUI', 'http://127.0.0.1:6099')).replace(/\/+$/, '');
 }
 function postJsonRaw(urlStr, payload, headers, timeoutMs) {
   return new Promise(function (resolve, reject) {
@@ -8741,7 +8741,7 @@ function route(req, res, u, p) {
     }).catch(function (e) { return json(res, 500, { ok: false, error: str((e && e.message) || e) }); });
   }
   /* v0.22.11 海报代理：手机端直连 image.tmdb.org 会被断（ECONNRESET），
-     统一经 NAS 上的本地代理（默认 192.168.0.3:7890）取图并在内存缓存。
+     统一经 NAS 上的本地代理（默认 127.0.0.1:7890）取图并在内存缓存。
      只放行 image.tmdb.org 的合规路径，避免被当成通用代理（SSRF）。 */
   if (p.indexOf('/api/img') === 0 && method === 'GET') {
     var uImg = u.searchParams.get('u') || '';

@@ -11,7 +11,7 @@
  *
  * 网络：Node 原生 fetch 不读 HTTP_PROXY，这里用 node:http 的 CONNECT 隧道
  *       自己实现，零依赖。代理地址从参数/环境变量取，格式 http://host:port。
- *       本机（192.168.0.3）的 7890 已实测可用。
+ *       本机（127.0.0.1）的 7890 已实测可用。
  * 隐私：api_key 只出现在发往 api.tmdb.org 的请求里，任何日志/错误都不回显。
  * ==========================================================================*/
 'use strict';
@@ -21,7 +21,7 @@ var https = require('https');
 var URL = require('url').URL;
 
 var VERSION = '0.1.0';
-var DEFAULT_PROXY = 'http://192.168.0.3:7890';
+var DEFAULT_PROXY = 'http://127.0.0.1:7890';
 var TMDB_HOST = 'api.tmdb.org';
 var CACHE_TTL_MS = 24 * 3600 * 1000;   // 元数据一天缓存足够
 var REQ_TIMEOUT_MS = 12000;
