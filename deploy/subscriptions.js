@@ -2922,14 +2922,18 @@ function latinTitleMismatch(name, titles) {
   if (!m) return false;
   var prefix = m[1].replace(/[\u4e00-\u9fa5]+/g, ' ');
   var words = prefix.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) {
-    return w && !/^(19|20)\d{2}$/.test(w) && w !== 'tmdb';
+    return w && !/^\d+$/.test(w) && w !== 'tmdb';
   });
   if (words.length < 2) return false;
   var aliasWords = {};
   (Array.isArray(titles) ? titles : [titles]).forEach(function (t) {
-    str(t).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w) aliasWords[w] = 1; });
+    str(t).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && !/^\d+$/.test(w)) aliasWords[w] = 1; });
   });
-  if (!Object.keys(aliasWords).length) return false;
+  /* v0.31.40：订阅没有英文原名/别名时，带完整英文剧名的文件也不能放行。
+     实测《凡人修仙传》A.Record.of.a.Mortals...S01E55-57 混入《光阴之外》目录，
+     因 aliasWords 为空旧逻辑直接 return false，账本误计 55-57 集。
+     无英文别名 + 文件名带 >=2 个英文剧名词 = 别剧文件，只不计数、不删文件。 */
+  if (!Object.keys(aliasWords).length) return true;
   var foreign = words.filter(function (w) { return !aliasWords[w]; });
   return foreign.length > 0 && foreign.length >= Math.ceil(words.length / 2);
 }

@@ -90,7 +90,17 @@ var STARTED = Date.now();
 
 /* v0.22.11 海报代理缓存与取图（经本地代理，手机端不用自己翻墙） */
 var IMG_CACHE = new Map();
-var IMG_PROXY = process.env.CINE_IMG_PROXY || '127.0.0.1:7890';
+/* v0.31.42：海报代理地址不能默认 127.0.0.1——容器里那是影契自己，
+   mihomo 在宿主机上。未配置时按 NapCat WebUI 同宿主推导 7890。 */
+function imgProxy() {
+  var v = '';
+  try { v = str(cfgGet('CINE_IMG_PROXY', '')).trim(); } catch (e) {}
+  if (v) return v.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  try {
+    var w = new URL(napcatWebuiBase());
+    return w.hostname + ':7890';
+  } catch (e2) { return '127.0.0.1:7890'; }
+}
 function proxyImage(imgUrl, res) {
   var hit = IMG_CACHE.get(imgUrl);
   if (hit) {
@@ -101,7 +111,7 @@ function proxyImage(imgUrl, res) {
     });
     return res.end(hit.body);
   }
-  var hp = String(IMG_PROXY).split(':');
+  var hp = String(imgProxy()).split(':');
   var hostP = hp[0], portP = Number(hp[1]) || 7890;
   try {
     var uu = new URL(imgUrl);
@@ -128,8 +138,36 @@ function proxyImage(imgUrl, res) {
       });
     });
     rq.on('error', function (e) {
-      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('取图失败：' + String((e && e.code) || e));
+      /* 代理不通时直连兜底一次，避免海报整片空白 */
+      try {
+        var dq = require('https').get(imgUrl, { timeout: 15000 }, function (dr) {
+          if (dr.statusCode !== 200) {
+            res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+            dr.resume();
+            return res.end('取图失败：' + String((e && e.code) || e));
+          }
+          var chunks2 = [];
+          dr.on('data', function (c) { chunks2.push(c); });
+          dr.on('end', function () {
+            var body2 = Buffer.concat(chunks2);
+            IMG_CACHE.set(imgUrl, { body: body2, type: dr.headers['content-type'] || 'image/jpeg' });
+            res.writeHead(200, {
+              'Content-Type': dr.headers['content-type'] || 'image/jpeg',
+              'Content-Length': body2.length,
+              'Cache-Control': 'public, max-age=604800'
+            });
+            res.end(body2);
+          });
+        });
+        dq.on('error', function () {
+          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('取图失败：' + String((e && e.code) || e));
+        });
+        dq.on('timeout', function () { dq.destroy(); });
+      } catch (e3) {
+        res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('取图失败：' + String((e && e.code) || e));
+      }
     });
     rq.on('timeout', function () { rq.destroy(); });
     rq.end();
@@ -5878,7 +5916,14 @@ function napcatInboxPath() { return path.join(DATA_DIR, 'napcat-inbox.jsonl'); }
 
 /* v0.22.7：主动调用 NapCat OneBot HTTP（容器内走宿主内网地址），用于设置页展示 QQ 状态。 */
 function napcatBase() {
-  return str(cfgGet('CINE_NAPCAT_URL', 'http://127.0.0.1:3000')).replace(/\/+$/, '');
+  var v = str(cfgGet('CINE_NAPCAT_URL', '')).replace(/\/+$/, '');
+  if (v) return v;
+  /* v0.31.41：未配置时按 WebUI 同宿主推导 OneBot 地址。旧默认 127.0.0.1:3000
+     在影契容器内指向自己，永远不可达，还会让掉线自愈误判。 */
+  try {
+    var w = new URL(napcatWebuiBase());
+    return w.protocol + '//' + w.hostname + ':3000';
+  } catch (e) { return 'http://127.0.0.1:3000'; }
 }
 function napcatCall(action, data) {
   return new Promise(function (resolve, reject) {
@@ -11553,6 +11598,54 @@ function route(req, res, u, p) {
    *   · 如果旧地址只是 TV/国产剧 这类共用父目录，只改订阅指针，绝不搬走父目录里的其他剧；
    *   · 只有旧目录里的内容全部确认到了新目录、且旧目录已空，才删旧目录；
    *   · 迁移失败/只成功一部分时，订阅指针保持原样，旧文件一个不删，返回错误让人重试。 */
+  /* v0.31.40：隔离混入订阅目录的别剧文件。只移动、不删除；文件名必须能被
+     别剧识别（英文剧名不符或中文剧名不符）才放行，避免误搬本剧文件。 */
+  if ((p.indexOf('/api/subscriptions/') === 0) && /\/quarantine$/.test(p) && method === 'POST') {
+    var idQ = decodeURIComponent(p.slice('/api/subscriptions/'.length, -'/quarantine'.length));
+    return readBody(req).then(function (bQ) {
+      if (!bQ || bQ.confirm !== true) return json(res, 400, { ok: false, error: '隔离会移动网盘文件，必须显式 confirm:true' });
+      var namesQ = (Array.isArray(bQ.names) ? bQ.names : []).map(function (n) { return String(n || ''); })
+        .filter(function (n) { return n && n.indexOf('/') < 0 && n.indexOf('\\') < 0; });
+      if (!namesQ.length || namesQ.length > 20) return json(res, 400, { ok: false, error: 'names 需为 1-20 个文件名' });
+      var stQ = loadState();
+      var subQ = (stQ.subscriptions || []).filter(function (x) { return x.id === idQ; })[0];
+      if (!subQ) return json(res, 404, { ok: false, error: '订阅不存在' });
+      var aliasesQ = [subQ.title, subQ.originalTitle].concat(subQ.aliases || []);
+      var badQ = namesQ.filter(function (n) {
+        if (Subs.latinTitleMismatch(n, aliasesQ)) return false;
+        if (/S\d{1,2}\s*E\d{1,4}/i.test(n) && /[\u4e00-\u9fff]/.test(n)) {
+          var tKeyQ = String(subQ.title || '').replace(/[^\u4e00-\u9fff]/g, '');
+          for (var tiQ = 0; tiQ + 1 < tKeyQ.length; tiQ++) {
+            if (n.indexOf(tKeyQ.slice(tiQ, tiQ + 2)) >= 0) return true;
+          }
+          return false;
+        }
+        return true;
+      });
+      if (badQ.length) return json(res, 400, { ok: false, error: '以下文件未被识别为别剧文件，拒绝移动：' + badQ.join('、') });
+      var oQ = openlistConfig(stQ.config);
+      var rootQ = String(oQ.paths['115'] || oQ.verify115 || '').replace(/\/+$/, '');
+      if (!oQ.token || !rootQ) return json(res, 400, { ok: false, error: 'OpenList 未配置完整，不能隔离' });
+      var relQ = Subs.renderTarget(subQ, 1);
+      var parentQ = String(relQ || '').split('/').filter(Boolean).slice(0, -1).join('/');
+      var stampQ = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      var dstRelQ = (parentQ ? parentQ + '/' : '') + '_影契隔离混入/' + String(subQ.title || idQ) + '-' + stampQ;
+      var srcQ = rootQ + '/' + String(relQ || '').replace(/^\/+/, '');
+      var dstQ = rootQ + '/' + dstRelQ;
+      return openlistPost(oQ.baseUrl, oQ.token, '/api/fs/mkdir', { path: dstQ }, 30000).then(function () {
+        return openlistPost(oQ.baseUrl, oQ.token, '/api/fs/move',
+          { src_dir: srcQ, dst_dir: dstQ, names: namesQ, overwrite: false }, 60000);
+      }).then(function (mvQ) {
+        if (Number(mvQ && mvQ.code) !== 200) {
+          return json(res, 502, { ok: false, error: '移动失败：' + str(mvQ && mvQ.message).slice(0, 160), dstDir: dstRelQ });
+        }
+        audit('SUB_QUARANTINE', subQ.title + '：隔离别剧混入文件 ' + namesQ.length + ' 个 → ' + dstRelQ + '（' + namesQ.join('、') + '）', { id: idQ });
+        return json(res, 200, { ok: true, moved: namesQ.length, names: namesQ, dstDir: dstRelQ });
+      }).catch(function (eQ) {
+        return json(res, 502, { ok: false, error: '隔离失败：' + str(eQ && eQ.message).slice(0, 160), dstDir: dstRelQ });
+      });
+    });
+  }
   if ((p.indexOf('/api/subscriptions/') === 0) && /\/move-dir$/.test(p) && method === 'POST') {
     var idMv = decodeURIComponent(p.slice('/api/subscriptions/'.length, -'/move-dir'.length));
     return readBody(req).then(function (bMv) {
@@ -12526,6 +12619,13 @@ function qqAutoRelogin() {
     var lg = rs[0], ob = rs[1];
     if (ob.online) { qqAutoState.tries = 0; qqAutoState.warned = false; return null; }
     if (!lg.reachable) return null;
+    /* v0.31.41：WebUI 显示已登录、只是 OneBot 地址不通时，绝不快捷登录。
+       旧逻辑会把配置问题误判成掉线，反复一键登录反而可能把在线账号踢下线。 */
+    if (lg.loggedIn === true && !ob.reachable) {
+      qqAutoState.tries = 0; qqAutoState.warned = false;
+      audit('QQ_AUTO', 'QQ 已登录但 OneBot 接口不可达（' + napcatBase() + '），属地址配置问题，不做快捷登录', { ok: false });
+      return null;
+    }
     if (qqAutoState.tries >= 3) {
       if (!qqAutoState.warned) {
         audit('QQ_AUTO', 'QQ 接收端仍离线：自动恢复已尝试 3 次，需要重新扫码或检查 NapCat', { ok: false, tries: qqAutoState.tries });
