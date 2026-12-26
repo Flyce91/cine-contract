@@ -40,7 +40,7 @@ function defaultPatrol() {
        * 注意 enabled 仍为 false，且没有 SendKey 时 send() 会明确返回「未配置」而不伪造成功。 */
       channel: 'serverchan',
       token: '', sendKey: '', appToken: '', webhook: '',
-      dailyDigest: true,           // 只推 1 条每日摘要
+      dailyDigest: false,          // v0.31.38：巡检摘要不推送，额度只留落盘成功/需人工干预
       onStates: DEFAULT_STATES.slice(),
       onTaskEvents: false          // 保持关：5 条/天额度下不逐条推，避免超额
     }
@@ -453,7 +453,9 @@ function runOnce(deps, opts) {
     return Promise.resolve().then(function () {
       return deps.sendNotify('影契 · 每日巡检摘要', digestContent(rep));
     }).then(function (r) {
-      rep.notified = { ok: !!(r && r.ok), detail: r && r.detail };
+      rep.notified = r && r.skipped
+        ? { skipped: true, detail: '推送策略抑制：只推落盘成功/需人工干预' }
+        : { ok: !!(r && r.ok), detail: r && r.detail };
       /* Muse 2026-12-25：推送结果回写 patrolRuns 并留审计。
        * 旧逻辑先落盘 clone（notified:null）后发送、结果只进内存，
        * 导致 49 条记录 notified 全 null，系统对自身推送完全失明。 */
@@ -461,8 +463,8 @@ function runOnce(deps, opts) {
         var sN = deps.loadState();
         var recN = (sN.patrolRuns || []).filter(function (x) { return x && x.id === rep.id; })[0];
         if (recN) { recN.notified = rep.notified; deps.saveState(sN); }
-        deps.audit(rep.notified.ok ? 'NOTIFY_SENT' : 'NOTIFY_FAIL',
-          '巡检摘要推送' + (rep.notified.ok ? '成功' : '失败') + '：' + String(rep.notified.detail || '').slice(0, 100),
+        deps.audit(rep.notified.skipped ? 'NOTIFY_MUTED' : (rep.notified.ok ? 'NOTIFY_SENT' : 'NOTIFY_FAIL'),
+          '巡检摘要推送' + (rep.notified.skipped ? '已抑制' : (rep.notified.ok ? '成功' : '失败')) + '：' + String(rep.notified.detail || '').slice(0, 100),
           { id: rep.id, trigger: trigger });
       } catch (eN) {}
       return rep;
@@ -492,6 +494,11 @@ function notifyTaskEvent(deps, taskId, title, result) {
   return Promise.resolve().then(function () {
     return deps.sendNotify('影契 · ' + title, taskEventContent(title, state, action, result));
   }).then(function (r) {
+    if (r && r.skipped) {
+      deps.audit('NOTIFY_MUTED', '任务级推送已抑制（只推落盘成功/需人工干预）：' + title + ' → ' + state,
+        { channel: n.channel });
+      return r;
+    }
     var s2 = deps.loadState();
     s2.notifySent = pruneSent(s2.notifySent || {}, nowMs);
     s2.notifySent[String(taskId) + '|' + String(state)] = new Date(nowMs).toISOString();

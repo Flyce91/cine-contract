@@ -146,6 +146,8 @@ var Notes = require(path.join(ROOT, 'notes.js'));
 var Notify = require(path.join(ROOT, 'notify.js'));
 /* v0.31.8：推送防刷屏闸（同一条事件冷却期内只推一次） */
 var NotifyMemo = require(path.join(ROOT, 'notify-memo.js'));
+/* v0.31.38：自动推送只保留落盘成功与需人工干预的异常，保护每天 5 条额度 */
+var NotifyPolicy = require(path.join(ROOT, 'notify-policy.js'));
 var Patrol = require(path.join(ROOT, 'patrol.js'));
 /* v0.30.1：提交浏览页自动重建——钩子只导出数据+打标记，渲染在这里做（不依赖 python3） */
 var GitView = require(path.join(ROOT, 'gitview.js'));
@@ -809,11 +811,22 @@ function persistSaves(results) {
       });
       Object.keys(byDir).forEach(function (d) {
         var info = byDir[d];
-        var titleN = '✅ 影契已存入 115';
-        var bodyN = '目录：' + d + (info.res ? '\n清晰度：' + info.res : '')
+        var showN = str(d).split('/').filter(Boolean).pop() || '影契资源';
+        showN = showN.replace(/\s*[（(](?:19|20)\d{2}[）)]\s*$/, '')
+          .replace(/\s*(?:Season|S)\s*\d+\s*$/i, '').trim() || '影契资源';
+        var epsN = [];
+        info.files.forEach(function (name) {
+          var m = /(?:^|[^A-Za-z0-9])E(\d{1,4})(?:[^0-9]|$)/i.exec(name)
+            || /第\s*(\d{1,4})\s*[集期]/.exec(name);
+          var ep = m ? Number(m[1]) : 0;
+          if (ep > 0 && epsN.indexOf(ep) < 0) epsN.push(ep);
+        });
+        epsN.sort(function (a, b) { return a - b; });
+        var titleN = '✅ ' + showN + (epsN.length ? ' 第' + epsN.slice(0, 6).join('、') + '集' : '') + '落盘成功';
+        var bodyN = '已核验存入 115。\n目录：' + d + (info.res ? '\n清晰度：' + info.res : '')
           + (info.files.length ? '\n文件：\n' + info.files.slice(0, 6).map(function (x) { return '- ' + x; }).join('\n') : '');
         sendNotifyOnce('saved|' + d + '|' + info.files.slice(0, 3).join('|').slice(0, 120),
-          titleN, bodyN, 7 * 24 * 3600 * 1000).catch(function () {});
+          titleN, bodyN, 7 * 24 * 3600 * 1000, 'landed').catch(function () {});
       });
     }
   } catch (eEv) {}
@@ -1812,7 +1825,16 @@ function configSummary(cfg) {
 
 /* ------------------------------------------------------- 通知发送器 */
 /* 从 state.patrol.notify 读当前渠道与凭据；凭据不出服务端、不进审计正文。 */
-function sendNotify(title, content) {
+function sendNotify(title, content, category) {
+  /* v0.31.38：所有自动推送统一过策略闸。未标 landed/manual 的调用只审计、不发送，
+   * 包括巡检摘要、任务事件、自动档结果、综艺待补和部署提醒。 */
+  if (!NotifyPolicy.allowed(category)) {
+    try {
+      audit('NOTIFY_MUTED', '推送策略抑制（只推落盘成功/需人工干预）：' + str(title).slice(0, 60),
+        { category: str(category || 'unclassified') });
+    } catch (ePolicy) {}
+    return Promise.resolve({ ok: true, skipped: 'policy' });
+  }
   var st = loadState();
   var cfg = Patrol.validate(st.patrol).cfg.notify || {};
   return Notify.send(cfg.channel, cfg, title, content);
@@ -1820,13 +1842,22 @@ function sendNotify(title, content) {
 
 /* v0.31.8（Libin 2026-12-15：影契不停推消息）：同一条事件冷却期内只推一次。
  * key 由事件指纹生成——指纹变了（真出新情况）立刻推，指纹不变（每轮都一样）只留审计。 */
-function sendNotifyOnce(key, title, content, cooldownMs) {
+function sendNotifyOnce(key, title, content, cooldownMs, category) {
+  if (!NotifyPolicy.allowed(category, key)) {
+    try {
+      audit('NOTIFY_MUTED', '推送策略抑制（只推落盘成功/需人工干预）：' + str(title).slice(0, 60)
+        + '（key=' + str(key).slice(0, 70) + '）', { category: str(category || 'unclassified') });
+    } catch (ePolicy) {}
+    return Promise.resolve({ ok: true, skipped: 'policy' });
+  }
   if (!NotifyMemo.allow(key, cooldownMs)) {
     try { audit('NOTIFY_MUTED', '同事件冷却中，已抑制重复推送：' + str(title).slice(0, 40)
       + '（key=' + str(key).slice(0, 70) + '）', {}); } catch (eM) {}
     return Promise.resolve({ ok: true, skipped: 'duplicate' });
   }
-  return Promise.resolve().then(function () { return sendNotify(title, content); }).then(function (r) {
+  return Promise.resolve().then(function () {
+    return sendNotify(title, content, NotifyPolicy.normalizeCategory(category, key));
+  }).then(function (r) {
     /* Muse 2026-12-25：Notify.send 永不 reject，API 层失败以 ok:false 正常 resolve；
      * 旧逻辑只在 catch 里 forget，失败也占坑被当「已推过」抑制且无审计。 */
     if (r && r.ok) {
@@ -1849,7 +1880,7 @@ function sendNotifyOnce(key, title, content, cooldownMs) {
  * 不恢复巡检汇总推送（dailyDigest 保持现状）。 */
 function notifyHumanNeeded(key, title, body) {
   try { audit('HUMAN_ALERT', '需要人工处理：' + str(title).slice(0, 80), { key: str(key).slice(0, 70) }); } catch (e) {}
-  return sendNotifyOnce('human|' + key, '⚠️影契需要处理 · ' + title, body, 24 * 3600 * 1000)
+  return sendNotifyOnce('human|' + key, '⚠️影契需要处理 · ' + title, body, 24 * 3600 * 1000, 'manual')
     .catch(function () {});
 }
 
@@ -12903,18 +12934,7 @@ server.listen(PORT, HOST, function () {
     if (qqBacklogTimer.unref) qqBacklogTimer.unref();
     console.log('[影契] QQ 补抓对账 + 调度看门狗已挂载（每 30 分钟）');
 
-    /* Muse 2026-12-25：改造部署后一次性推送通道自测（state 标记，只发一次）。
-     * 验证 Server酱真能送达；结果进审计 NOTIFY_SENT/NOTIFY_FAIL。 */
-    setTimeout(function () {
-      try {
-        var stT = loadState();
-        if (stT.notifyBootTestAt) return;
-        stT.notifyBootTestAt = now(); saveState(stT);
-        sendNotifyOnce('boot-test-20261225', '影契改造完成 · 推送自测',
-          '调度自愈、QQ 超前收纳、存成功即推已上线。这条是通道自测，收到说明推送通了。',
-          30 * 24 * 3600 * 1000).catch(function () {});
-      } catch (eT) {}
-    }, 20 * 1000);
+    /* v0.31.38：取消启动推送自测，避免占用每天 5 条额度；手动测试仍可在控制台触发。 */
 
     var pcBoot = paceCfg(loadState().subscriptionConfig);
     console.log('[影契] 搜索轮已挂载（有缺口时每 ' + pcBoot.searchIntervalMin + ' 分钟搜一次，时段 '
