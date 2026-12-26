@@ -163,6 +163,8 @@ var Pan115 = require(path.join(ROOT, 'save/pan115.js'));
 var QuarkAdapter = require(path.join(ROOT, 'save/quark.js'));
 /* 夸克后台转存尚未完成时，持久化跨盘 relay 意图；任务完成后再放行 CD2→115。 */
 var RelayPending = require(path.join(ROOT, 'relay-pending.js'));
+/* v0.31.36：夸克搬运中 QQ 115 并行抢占（纯判定层，执行仍走现有 save/relay 链） */
+var Qq115Preempt = require(path.join(ROOT, 'qq115-preempt.js'));
 
 /* v0.31.4：夸克回收站清理（删除副本进回收站不释放空间，会把 6TB 撑满 → 32003） */
 var QuarkRecycle = require(path.join(ROOT, 'quark-recycle.js'));
@@ -293,6 +295,7 @@ function loadState() {
     if (!Array.isArray(s.subscriptions)) s.subscriptions = []; // v0.17 追更订阅
     if (!Array.isArray(s.subscriptionRuns)) s.subscriptionRuns = [];
     if (!Array.isArray(s.recallSnapshots)) s.recallSnapshots = [];
+    if (!s.qq115PreemptClaims || typeof s.qq115PreemptClaims !== 'object') s.qq115PreemptClaims = {}; /* v0.31.36 抢占 claim（重启安全去重） */
     if (!s.subscriptionConfig || typeof s.subscriptionConfig !== 'object') {
       s.subscriptionConfig = { enabled: true, sweepHour: '07:00', maxPerRun: 10, autoStopOnEnded: true };
     }
@@ -307,7 +310,7 @@ function loadState() {
     version: VERSION, createdAt: now(), tasks: [], runs: [], config: {},
     saveConfig: {},
     notes: {}, patrol: Patrol.defaultPatrol(), sweepClaims: {}, notifySent: {},
-    patrolRuns: [], executions: [], relayJobs: [], wanted: [], subscriptions: [], subscriptionRuns: [], recallSnapshots: [],
+    patrolRuns: [], executions: [], relayJobs: [], wanted: [], subscriptions: [], subscriptionRuns: [], recallSnapshots: [], qq115PreemptClaims: {},
     subscriptionConfig: { enabled: true, sweepHour: '07:00', maxPerRun: 10, autoStopOnEnded: true }
   };
 }
@@ -398,6 +401,8 @@ function mergeRelayRefresh(current, refreshed) {
     /* 旧网络快照不能把本地已完成/已失败的同一任务退回 pending。 */
     if (j.state === 'done' && update.state !== 'done') return j;
     if (j.state === 'failed' && update.state === 'pending') return j;
+    /* v0.31.36：superseded 是终态（115 已确认、夸克被取消），旧快照不许把它复活成 pending/failed。 */
+    if (j.state === 'superseded' && update.state !== 'superseded') return j;
     var currentAt = Date.parse(str(j.updatedAt || j.at || '')) || 0;
     var updateAt = Date.parse(str(update.updatedAt || update.at || '')) || 0;
     if (currentAt && updateAt && updateAt < currentAt) return j;
@@ -2803,6 +2808,144 @@ function heldStagedEpMap(sub) {
   });
   return o;
 }
+/* v0.31.36：QQ 115 并行抢占收尾。115 已确认落盘后才取消夸克 relay；
+ * 取消失败/匹配不到任务都不删文件、不标 failed，夸克照旧搬（失败即回退旧行为）。
+ * plan: { subId, title, episodes, claimKey, staging(快照), targetDir } */
+function settleQq115Preempt(plan, confirmedEps) {
+  var eps = (Array.isArray(confirmedEps) ? confirmedEps : []).map(Number).filter(function (n) { return n > 0; });
+  if (!plan || !eps.length) return Promise.resolve({ ok: false, reason: 'no-confirmed' });
+  var st0 = loadState();
+  var sub0 = (st0.subscriptions || []).filter(function (x) { return x.id === plan.subId; })[0];
+  var stagingSnap = plan.staging || (sub0 && sub0.staging) || {};
+  var matched = Qq115Preempt.matchRelayJobs(st0.relayJobs || [], {
+    subId: plan.subId, episodes: eps,
+    stagingEpisodes: stagingSnap.episodes, stagingFileNames: stagingSnap.fileNames,
+    targetDir: plan.targetDir || (sub0 && sub0.principalDir) || stagingSnap.dir
+  });
+  audit('QQ115_PREEMPT_CONFIRMED', 'QQ 115 已确认落盘：' + str(plan.title) + ' 第 ' + eps.join('/')
+    + ' 集 → 取消夸克搬运（匹配到 ' + matched.length + ' 个中转任务）',
+    { id: plan.subId, episodes: eps, matched: matched.length });
+  if (!matched.length) {
+    /* 匹配不到：可能是夸克源任务还没提交 copy，或任务已先落盘。
+     * 前者恢复 staging 让补搬对账收尾（115 已有该集，补搬不会重复 copy）；
+     * 后者是重复落盘，只记录不删文件。 */
+    var doneDup = (st0.relayJobs || []).some(function (j) {
+      return j && j.state === 'done' && str(j._subId) === str(plan.subId)
+        && eps.indexOf(Qq115Preempt.episodeFromName(j.name)) >= 0;
+    });
+    audit(doneDup ? 'QQ115_PREEMPT_DUPLICATE' : 'QQ115_PREEMPT_NO_JOB',
+      (doneDup ? '夸克已先落盘，与 QQ 115 重复（不自动删文件）：' : '未匹配到夸克中转任务，不乱取消：')
+      + str(plan.title) + ' 第 ' + eps.join('/') + ' 集', { id: plan.subId, episodes: eps });
+    return mutateState(function (fresh) {
+      var sub = (fresh.subscriptions || []).filter(function (x) { return x.id === plan.subId; })[0];
+      if (sub && !doneDup && !sub.staging && stagingSnap && stagingSnap.sink) {
+        sub.staging = cloneSimple(stagingSnap);
+        sub.relayState = 'pending';
+      }
+      if (plan.claimKey) {
+        fresh.qq115PreemptClaims = fresh.qq115PreemptClaims || {};
+        if (fresh.qq115PreemptClaims[plan.claimKey]) {
+          fresh.qq115PreemptClaims[plan.claimKey].status = doneDup ? 'confirmed-duplicate' : 'confirmed-no-job';
+        }
+      }
+      return { ok: true, matched: 0, duplicate: doneDup };
+    });
+  }
+  var oC = openlistConfig(st0.config);
+  var engineC = null;
+  try { engineC = oC.token ? Relay.createRelay(oC) : null; } catch (eC) { engineC = null; }
+  var cancelOk = [], cancelFailed = [];
+  var chainC = Promise.resolve();
+  matched.forEach(function (j) {
+    chainC = chainC.then(function () {
+      if (!engineC) { cancelFailed.push(str(j.id)); return; }
+      return engineC.cancel(str(j.id)).then(function (rC) {
+        if (rC && rC.ok) {
+          cancelOk.push(str(j.id));
+          audit('QQ115_PREEMPT_CANCEL', '已取消夸克搬运：' + str(plan.title) + ' ' + str(j.name)
+            + '（115 已确认落盘，夸克副本保留 48 小时后清）', { id: plan.subId, taskId: str(j.id) });
+        } else {
+          cancelFailed.push(str(j.id));
+          audit('QQ115_PREEMPT_CANCEL_FAIL', '取消夸克搬运失败（不删文件、夸克继续搬，可能重复落盘）：'
+            + str(plan.title) + ' ' + str(j.name) + ' ' + str(rC && rC.message).slice(0, 80),
+            { id: plan.subId, taskId: str(j.id) });
+        }
+      }).catch(function (eC2) {
+        cancelFailed.push(str(j.id));
+        audit('QQ115_PREEMPT_CANCEL_FAIL', '取消夸克搬运异常（不删文件、夸克继续搬）：'
+          + str(plan.title) + ' ' + str(j.name) + ' ' + str(eC2 && eC2.message).slice(0, 80),
+          { id: plan.subId, taskId: str(j.id) });
+      });
+    });
+  });
+  return chainC.then(function () {
+    return mutateState(function (fresh) {
+      var sub = (fresh.subscriptions || []).filter(function (x) { return x.id === plan.subId; })[0];
+      var out = { ok: cancelFailed.length === 0, matched: matched.length,
+        cancelled: cancelOk.length, cancelFailed: cancelFailed.length };
+      if (sub) {
+        /* 落盘那条路把 staging 清成了 null；先恢复快照再摘集，避免整清其他集。 */
+        if (!sub.staging && stagingSnap && stagingSnap.sink) {
+          sub.staging = cloneSimple(stagingSnap);
+          sub.relayState = 'pending';
+        }
+        var applied = Qq115Preempt.applySupersede(sub, fresh.relayJobs || [], {
+          episodes: eps, cancelOkIds: cancelOk, cancelFailedIds: cancelFailed,
+          matchedIds: matched.map(function (j) { return str(j.id); }),
+          cleanAt: stagingCleanAt({ staging: stagingSnap }), at: now()
+        });
+        out.superseded = applied.superseded;
+        out.remainingEpisodes = applied.remainingEpisodes;
+        out.relayState = applied.relayState;
+      }
+      if (plan.claimKey) {
+        fresh.qq115PreemptClaims = fresh.qq115PreemptClaims || {};
+        if (fresh.qq115PreemptClaims[plan.claimKey]) {
+          fresh.qq115PreemptClaims[plan.claimKey].status =
+            cancelFailed.length ? 'confirmed-cancel-failed' : 'confirmed';
+        }
+        Qq115Preempt.pruneClaims(fresh.qq115PreemptClaims, Date.now());
+      }
+      return out;
+    });
+  });
+}
+
+/* v0.31.36：看门狗补收尾——115 当时 pending、后来才落盘，或进程在收尾前重启，
+ * claim 还在且账本已确认该集在 115，就把夸克任务取消掉。只认 claim，不改旧重复行为。 */
+function qq115PreemptReconcile() {
+  var st = loadState();
+  var claims = st.qq115PreemptClaims || {};
+  var plans = [];
+  Object.keys(claims).forEach(function (key) {
+    var rec = claims[key] || {};
+    if (rec.status !== 'attempted' && rec.status !== 'pending') return;
+    var sub = (st.subscriptions || []).filter(function (x) { return x.id === rec.subId; })[0];
+    if (!sub) return;
+    var eps = (Array.isArray(rec.episodes) ? rec.episodes : []).map(Number).filter(function (n) { return n > 0; });
+    if (!eps.length) return;
+    var collected = {};
+    (sub.collected || []).forEach(function (n) { collected[Number(n)] = 1; });
+    if (!eps.every(function (n) { return !!collected[n]; })) return;
+    if (!Qq115Preempt.preemptEpisodes(sub).length) return;
+    plans.push({ subId: sub.id, title: sub.title, episodes: eps, claimKey: key,
+      staging: cloneSimple(sub.staging || {}), targetDir: sub.principalDir || (sub.staging && sub.staging.dir) });
+  });
+  var chain = Promise.resolve();
+  plans.forEach(function (plan) {
+    chain = chain.then(function () {
+      audit('QQ115_PREEMPT_RECONCILE', '抢占补收尾：' + str(plan.title) + ' 第 '
+        + plan.episodes.join('/') + ' 集账本已确认在 115，取消夸克搬运',
+        { id: plan.subId, episodes: plan.episodes });
+      return settleQq115Preempt(plan, plan.episodes);
+    }).catch(function (e) {
+      audit('QQ115_PREEMPT_ERR', '抢占补收尾异常（夸克继续搬）：' + str(e && e.message).slice(0, 100),
+        { id: plan.subId });
+    });
+  });
+  return chain;
+}
+
 /** 48 小时清理窗口：成功/失败都记一个到期时刻，由定时器统一删。 */
 function stagingCleanAt(sub) {
   var at = Date.parse(String(sub && sub.staging && sub.staging.at || '')) || Date.now();
@@ -4394,7 +4537,23 @@ function runSubscriptionSweepInner(opts) {
         /* 手动巡检要「照搜」：即使缺口全在 10 分钟保护期里，也照常出去搜一轮，
          * 只是选源层（subscriptions.inspectOne）同样会跳过这些在保护期内的集，
          * 不会立刻重复下载。 */
-        if (!searchGaps.length && opts.trigger !== 'manual-check') {
+        /* v0.31.36：QQ 事件且入箱里有该剧的 QQ 115、夸克正在搬运 → 不被 10 分钟保护期挡住，
+         * 立即进搜索/选源并行抢占；选源层仍只放行 QQ115 拿暂存集，其他候选照旧被挡。 */
+        var qq115PreemptGate = false;
+        if (!searchGaps.length && qqKind && Qq115Preempt.preemptEpisodes(mine).length) {
+          try {
+            qq115PreemptGate = qqCandidatesFor(mine).some(function (c) {
+              return Qq115Preempt.isQq115Candidate(c);
+            });
+          } catch (eQp) { qq115PreemptGate = false; }
+          if (qq115PreemptGate) {
+            audit('QQ115_PREEMPT_TRIGGER', 'QQ 115 并行抢占触发：' + sub.title + ' 第 '
+              + Qq115Preempt.preemptEpisodes(mine).join('/') + ' 集夸克搬运中，QQ 群出现 115 资源，'
+              + '绕过 10 分钟保护期立即并行转存（夸克不停）',
+              { id: sub.id, episodes: Qq115Preempt.preemptEpisodes(mine) });
+          }
+        }
+        if (!searchGaps.length && opts.trigger !== 'manual-check' && !qq115PreemptGate) {
           audit('SUB_STAGE_HOLD', '元数据轮 ' + sub.title + '：盘上缺 ' + gaps.length + ' 集（'
             + gaps.slice(0, 8).join(',') + '），但这些集都已在临时盘 '
             + str(mine.staging && mine.staging.sink) + ' 等搬运 → 不重搜、不重下，只等中转完成',
@@ -4765,6 +4924,9 @@ function runSubscriptionSweepInner(opts) {
      * 这一份不再转存，只让既有任务继续往 115 搬。
      * v0.27.68：保护期收窄到 10 分钟——超过 10 分钟还没进 115，允许多下一份作候补，
      * 两份都成功时由回读去重保留体积大的（用户口径：10 分钟内没落盘就启用候补）。 */
+    /* v0.31.36：抢占计划（落盘确认后据此取消夸克）。先快照 staging，
+     * 因为落盘写回会把 staging 清成 null，收尾时要靠快照摘集/恢复。 */
+    var qq115Plans = [];
     if (actions.length) {
       var dropDup = 0;
       actions = actions.filter(function (a) {
@@ -4773,12 +4935,56 @@ function runSubscriptionSweepInner(opts) {
           .map(Number).filter(function (n) { return n > 0; });
         var dupEps = epsA.filter(function (n) { return stgD[n]; });
         if (!dupEps.length) return true;
+        /* v0.31.36：QQ115 抢占动作复核后放行——候选必须是 QQ 的 115，
+         * 且重复集全部是夸克暂存集；任一不满足照旧跳过，绝不扩大放行面。 */
+        var subD = map[a.subscriptionId];
+        var bypassD = (a.qq115Preempt && subD)
+          ? Qq115Preempt.bypassEpisodes(subD, a.candidate, dupEps) : [];
+        if (bypassD.length && bypassD.length === dupEps.length) {
+          audit('QQ115_PREEMPT_BYPASS', 'QQ 115 并行抢占放行：' + str(subD.title) + ' 第 '
+            + dupEps.join('/') + ' 集夸克搬运中，绕过 10 分钟保护期并行转存 115',
+            { id: a.subscriptionId, episodes: dupEps });
+          return true;
+        }
         dropDup++;
         audit('SUB_STAGE_DUP', '临时盘 10 分钟内已有第 ' + dupEps.slice(0, 6).join(',') + ' 集 → 跳过重复转存，只继续搬运：'
           + str((map[a.subscriptionId] || {}).title || a.subscriptionId), { id: a.subscriptionId, episodes: dupEps.slice(0, 20) });
         return false;
       });
       if (dropDup) report.newEpisodes = Math.max(0, (Number(report.newEpisodes) || 0) - dropDup);
+      /* v0.31.36：claim 去重——同一 QQ 115 链接 24 小时内只投一次。
+       * claim 先落盘再转存，进程重启/重复 QQ 消息/重复 sweep 都不会重复投；
+       * 被 claim 挡下的动作直接丢弃，夸克照旧搬（回退旧行为）。 */
+      var claimDrop = 0;
+      actions = actions.filter(function (a) {
+        if (!a.qq115Preempt) return true;
+        var subP = map[a.subscriptionId];
+        var epsP = (Array.isArray(a.qq115PreemptEpisodes) && a.qq115PreemptEpisodes.length)
+          ? a.qq115PreemptEpisodes : [a.episode];
+        var keyP = Qq115Preempt.claimKey(a.subscriptionId, epsP, str(a.candidate && a.candidate.url));
+        var stClaim = loadState();
+        stClaim.qq115PreemptClaims = stClaim.qq115PreemptClaims || {};
+        Qq115Preempt.pruneClaims(stClaim.qq115PreemptClaims, Date.now());
+        if (Qq115Preempt.claimBlocks(stClaim.qq115PreemptClaims, keyP, Date.now())) {
+          claimDrop++;
+          audit('QQ115_PREEMPT_DUP', 'QQ 115 抢占去重：同一链接 24 小时内已尝试过，不重复转存，夸克继续搬：'
+            + str(subP && subP.title) + ' 第 ' + epsP.join('/'), { id: a.subscriptionId, episodes: epsP });
+          saveState(stClaim);
+          st2.qq115PreemptClaims = cloneSimple(stClaim.qq115PreemptClaims);
+          return false;
+        }
+        stClaim.qq115PreemptClaims[keyP] = { at: now(), status: 'attempted',
+          subId: a.subscriptionId, episodes: epsP.slice() };
+        saveState(stClaim);
+        st2.qq115PreemptClaims = cloneSimple(stClaim.qq115PreemptClaims);
+        qq115Plans.push({ subId: a.subscriptionId, title: str(subP && subP.title),
+          episodes: epsP.slice(), claimKey: keyP,
+          staging: cloneSimple((subP && subP.staging) || {}),
+          targetDir: a.targetDir || str(subP && subP.principalDir), actionEpisode: a.episode,
+          url: str(a.candidate && a.candidate.url) });
+        return true;
+      });
+      if (claimDrop) report.newEpisodes = Math.max(0, (Number(report.newEpisodes) || 0) - claimDrop);
     }
 
     if (!actions.length) {
@@ -5391,6 +5597,40 @@ function runSubscriptionSweepInner(opts) {
           saveStateMerged(st2, st2Base);
           /* 先落盘再拉黑：markRejected 自己会 loadState→saveState，提前调会被 st2 覆盖 */
           relayReject.forEach(function (fp) { markRejected(fp, '3 分钟未秒传，判定无哈希命中'); });
+          /* v0.31.36：抢占收尾必须在账本落盘之后——115 确认才取消夸克；
+           * 未确认（失败/pending/质量拦截）只记 claim 状态，夸克继续搬。 */
+          var qq115SettleP = Promise.resolve();
+          qq115Plans.forEach(function (plan) {
+            qq115SettleP = qq115SettleP.then(function () {
+              var resP = saved.filter(function (r) {
+                return r && r._subId === plan.subId && Number(r._episode) === Number(plan.actionEpisode)
+                  && (!plan.url || str(r._candidate && r._candidate.url) === plan.url);
+              })[0] || saved.filter(function (r) {
+                return r && r._subId === plan.subId && Number(r._episode) === Number(plan.actionEpisode);
+              })[0];
+              var confirmedP = Qq115Preempt.confirmedEpisodes(resP, plan.episodes);
+              if (!confirmedP.length) {
+                var pendingP = !!(resP && resP.ok && (resP.pending || resP.needsRelay));
+                audit('QQ115_PREEMPT_FALLBACK', 'QQ 115 未确认落盘（'
+                  + (pendingP ? '转存 pending，等看门狗补收尾' : '转存失败/被拦截')
+                  + '），夸克继续搬作保险：' + str(plan.title) + ' 第 ' + plan.episodes.join('/'),
+                  { id: plan.subId, episodes: plan.episodes,
+                    code: str(resP && (resP.code || resP.error || '')) });
+                return mutateState(function (fresh) {
+                  fresh.qq115PreemptClaims = fresh.qq115PreemptClaims || {};
+                  if (fresh.qq115PreemptClaims[plan.claimKey]) {
+                    fresh.qq115PreemptClaims[plan.claimKey].status = pendingP ? 'pending' : 'failed';
+                  }
+                  return null;
+                });
+              }
+              return settleQq115Preempt(plan, confirmedP);
+            }).catch(function (eP) {
+              audit('QQ115_PREEMPT_ERR', '抢占收尾异常（夸克继续搬）：'
+                + str(eP && eP.message).slice(0, 100), { id: plan.subId });
+            });
+          });
+          return qq115SettleP.then(function () {
           /* v0.27.20：尾部每一步各自兜住，一步一步留痕。
            * 起因：含光阴之外的轮次经常只剩 SUB_HIRES_BLOCK 就没了尾部 SUB_SWEEP 汇总
            * （11:44 / 12:08 / 12:22 三轮都没有），但 saveState 明明执行了——说明某一步抛了异常被
@@ -5408,6 +5648,7 @@ function runSubscriptionSweepInner(opts) {
             trigger: report.trigger, dirs: dirNames.length
           });
           return report;
+          }); /* v0.31.36 qq115SettleP */
         });
     }).catch(function (e) {
       // 落盘异常：回滚本轮新集号，保证下次重试（整包按 episodes 整段回）
@@ -5940,7 +6181,7 @@ function qqCandidatesFor(sub) {
     if (!(t0 > 0) || nowMs - t0 > QQ_MAX_AGE_MS) return;
     var kind = str(r.kind).toLowerCase();
     if (['115', 'quark', 'magnet'].indexOf(kind) < 0) return;
-    var srcText = str(r.hint) || str(r.text || '');
+    var srcText = str(r.title) || str(r.hint) || str(r.text || '');
     var title = qqTitleFromText(srcText);
     if (!title) return;
     /* 片名覆盖率用预筛同一把尺（bigram），避免「斗罗大陆」被「斗罗大陆2」类误配 */
@@ -5951,11 +6192,11 @@ function qqCandidatesFor(sub) {
     seen[r.url] = 1;
     out.push({
       title: title, url: r.url, drive: kind, brand: kind,
-      source: 'QQ群', passcode: str(r.passcode) || napcatPasscode(r.text || ''),
+      source: 'QQ群', passcode: str(r.passcode),
       resolution: Pansou.resolutionOf(title),
       postedAt: '', shareAt: r.t || '', shareAtEvidence: 'qq-message',
       sizeGB: 0, tags: [], relevance: 3, altDrives: 0,
-      password: str(r.passcode) || napcatPasscode(r.text || ''), _qq: true, _qqGroup: r.group_id
+      password: str(r.passcode), _qq: true
     });
   });
   out.sort(function (a, b) { return Date.parse(b.shareAt) - Date.parse(a.shareAt); });
@@ -6028,24 +6269,44 @@ function enrichQqCandidates(list, sub) {
   }, Promise.resolve()).then(function () { return targets.length; });
 }
 
-/* 读最近 N 条（最新在前）。文件不存在或损坏都当空箱，绝不抛错。 */
+/* v0.31.37（fly 口径）：QQ 只接收、不发送；影契只保存资源收纳必需字段。
+ * 原始聊天正文、发送者、群号一律不落盘。旧记录迁移时只从正文提取资源标题，
+ * 随后删除 text/sender/group 等聊天字段；链接、盘种、提取码、标题和时间保留。 */
+function napcatSanitizeRecord(rec) {
+  if (!rec || !str(rec.url)) return null;
+  var hint = str(rec.hint).replace(/\s+/g, ' ').trim().slice(0, 32);
+  var title = qqTitleFromText(str(rec.title) || hint || str(rec.text || ''));
+  return {
+    id: str(rec.id), url: str(rec.url), kind: str(rec.kind).toLowerCase(),
+    passcode: str(rec.passcode) || napcatPasscode(rec.text || ''),
+    title: title, hint: hint, t: str(rec.t), src: 'qq'
+  };
+}
+
+/* 读最近 N 条（最新在前）。文件不存在或损坏都当空箱，绝不抛错。
+ * 读取时也强制清洗，旧文件尚未迁移完成前，API 也不返回聊天字段。 */
 function napcatInboxRead(limit) {
   try {
     var lines = fs.readFileSync(napcatInboxPath(), 'utf8').split('\n').filter(Boolean);
     var n = Math.max(1, Math.min(limit || 200, lines.length));
     var out = [];
     for (var i = lines.length - n; i < lines.length; i++) {
-      try { out.push(JSON.parse(lines[i])); } catch (e) {}
+      try {
+        var clean = napcatSanitizeRecord(JSON.parse(lines[i]));
+        if (clean) out.push(clean);
+      } catch (e) {}
     }
     return out.reverse();
   } catch (e) { return []; }
 }
 
-/* 追加一条；体积超阈值时才触发裁剪，避免每条消息都整读文件 */
+/* 追加一条；写入前强制清洗。体积超阈值时才触发裁剪，避免每条消息都整读文件。 */
 function napcatInboxAppend(rec) {
+  var clean = napcatSanitizeRecord(rec);
+  if (!clean) return false;
   try {
     ensureData();
-    fs.appendFileSync(napcatInboxPath(), JSON.stringify(rec) + '\n', 'utf8');
+    fs.appendFileSync(napcatInboxPath(), JSON.stringify(clean) + '\n', 'utf8');
   } catch (e) { return false; }
   var st;
   try { st = fs.statSync(napcatInboxPath()); } catch (e) { return true; }
@@ -6055,17 +6316,25 @@ function napcatInboxAppend(rec) {
 
 function napcatInboxTrim() {
   var p = napcatInboxPath(), lines;
-  try { lines = fs.readFileSync(p, 'utf8').split('\n').filter(Boolean); } catch (e) { return; }
+  try { lines = fs.readFileSync(p, 'utf8').split('\n').filter(Boolean); } catch (e) { return { before: 0, after: 0, changed: false }; }
   var cutoff = Date.now() - NAPCAT_INBOX_DAYS * 86400000;
-  var keep = lines.filter(function (ln) {
-    try { var r = JSON.parse(ln); return new Date(r.t || 0).getTime() >= cutoff; } catch (e) { return false; }
+  var keep = [];
+  lines.forEach(function (ln) {
+    try {
+      var clean = napcatSanitizeRecord(JSON.parse(ln));
+      if (clean && new Date(clean.t || 0).getTime() >= cutoff) keep.push(JSON.stringify(clean));
+    } catch (e) {}
   });
   if (keep.length > NAPCAT_INBOX_MAX) keep = keep.slice(-NAPCAT_INBOX_KEEP);
-  if (keep.length === lines.length) return;
+  var changed = keep.length !== lines.length || keep.some(function (ln, i) { return ln !== lines[i]; });
+  if (!changed) return { before: lines.length, after: keep.length, changed: false };
   try {
-    fs.writeFileSync(p + '.tmp', keep.join('\n') + (keep.length ? '\n' : ''), 'utf8');
+    fs.writeFileSync(p + '.tmp', keep.join('\n') + (keep.length ? '\n' : ''), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(p + '.tmp', p);
-  } catch (e) {}
+    return { before: lines.length, after: keep.length, changed: true };
+  } catch (e) {
+    return { before: lines.length, after: lines.length, changed: false, error: str(e && e.message || e) };
+  }
 }
 
 function napcatInboxHtml() {
@@ -6090,9 +6359,9 @@ function napcatInboxHtml() {
     + 'var row=document.createElement("div");row.className="row";'
     + 'var a=document.createElement("a");a.className="u";a.href=x.url||"#";a.target="_blank";a.rel="noreferrer";a.textContent=x.url||"";row.appendChild(a);'
     + 'var m=document.createElement("div");m.className="meta";'
-    + 'm.textContent=[x.kind,x.t?String(x.t).replace("T"," ").slice(0,16):"",x.group_id?"群 "+x.group_id:"",x.sender_name||x.sender_id||"",x.passcode?"提取码 "+x.passcode:""].filter(Boolean).join(" · ");'
+    + 'm.textContent=[x.kind,x.t?String(x.t).replace("T"," ").slice(0,16):"",x.passcode?"提取码 "+x.passcode:""].filter(Boolean).join(" · ");'
     + 'row.appendChild(m);'
-    + 'if(x.text){var t=document.createElement("div");t.className="txt";t.textContent=x.text;row.appendChild(t);}'
+    + 'if(x.title||x.hint){var t=document.createElement("div");t.className="txt";t.textContent=x.title||x.hint;row.appendChild(t);}'
     + 'L.appendChild(row);});}'
     + 'var TK="";try{TK=localStorage.getItem("cc_token")||""}catch(e){}'
     + 'function load(){fetch("/api/napcat/inbox?limit=200",{headers:TK?{"Authorization":"Bearer "+TK}:{}}).then(function(r){return r.json()}).then(function(j){'
@@ -8173,7 +8442,9 @@ function finalizeRequeueJobs(stW) {
     if (batchKey && str(sub.relayFinalizedBatch) === batchKey) return;
     var done = jobs.filter(function (j) { return j.state === 'done'; }).length;
     var failed = jobs.filter(function (j) { return j.state === 'failed'; }).length;
-    if (done) {
+    /* v0.31.36：superseded（QQ115 已确认、夸克被取消）是终态，按完成侧结算，绝不算失败重试。 */
+    var superseded = jobs.filter(function (j) { return j.state === 'superseded'; }).length;
+    if (done || superseded) {
       /* v0.29.15：一批里只要有一个文件进了 115 就整单 done，会把「还有 19 个没到」按死
          ——之后补搬循环因为 relayState==='done' 直接不再扫这个订阅，界面却一直显示「搬运中」。
          这里按暂存集号 vs 已收集号复核：还有帐本未计的集就继续补。 */
@@ -8242,9 +8513,9 @@ function migrateStagingFromSaves() {
       return j && (str(j.srcDir).indexOf('/' + dir) >= 0 || str(j.dstDir).indexOf('/' + dir) >= 0);
     });
     var rs = jobs.length
-      ? (jobs.some(function (j) { return j.state === 'done'; }) ? 'done'
+      ? (jobs.some(function (j) { return j.state === 'done' || j.state === 'superseded'; }) ? 'done'
         : (jobs.some(function (j) { return j.state === 'failed'; }) ? 'failed' : 'pending'))
-      : 'stalled';
+      : 'stalled'; /* v0.31.36：superseded 表示 115 已有该集，按 done 回填 */
     /* v0.27.66：从历史 saves 回填时顺手把集号也记上（P0-1 的另一条来源），
      * 免得下一轮还要靠列目录才发现「其实已经有了哪几集」。
      * v0.27.68：done 也保留记录并挂 48 小时清理时刻——否则这些历史副本永远不会被清。 */
@@ -8776,23 +9047,20 @@ function route(req, res, u, p) {
       var t0 = Date.now(), added = 0, dups = 0;
       links.forEach(function (lk) {
         var dup = recent.some(function (r) {
-          return r && r.url === lk.url && String(r.group_id) === String(ev.group_id || '') &&
+          return r && r.url === lk.url &&
             (t0 - new Date(r.t || 0).getTime()) < NAPCAT_DUP_HOURS * 3600000;
         });
         if (dup) { dups++; return; }
+        var hint = napcatLinkHint(text, lk.url);
         napcatInboxAppend({
           id: 'nc' + t0.toString(36) + Math.random().toString(36).slice(2, 6),
           url: lk.url, kind: lk.kind, passcode: pass,
-          group_id: ev.group_id || 0,
-          sender_id: (ev.sender && ev.sender.user_id) || ev.user_id || 0,
-          sender_name: str((ev.sender && (ev.sender.card || ev.sender.nickname)) || ''),
-          text: text.replace(/\s+/g, ' ').slice(0, 100),
-          hint: napcatLinkHint(text, lk.url),
+          title: qqTitleFromText(hint || text), hint: hint,
           t: now(), src: 'qq'
         });
         added++;
       });
-      if (added) audit('NAPCAT_IN', 'QQ 群消息入库 ' + added + ' 条链接', { group: ev.group_id, dups: dups });
+      if (added) audit('NAPCAT_IN', 'QQ 群消息入库 ' + added + ' 条链接', { dups: dups });
       if (added) {
         /* v0.27.71（Libin 口径）：QQ 是最高触发优先级——消息入库后立刻筛查订阅，
          * 命中缺集就直接拿，不等 10 分钟快查、60 分钟慢查或搜索倒计时。
@@ -8801,19 +9069,19 @@ function route(req, res, u, p) {
         if (qqHitIds.length) {
           audit('SUB_QQ_TRIGGER', 'QQ 群消息命中 ' + qqHitIds.length + ' 部订阅（'
             + qqHitIds.slice(0, 4).join(',') + '），立即进入补集，不等快查/慢查倒计时',
-            { group: ev.group_id, links: added });
+            { links: added });
           setTimeout(function () {
             runSubscriptionSweep({ trigger: 'qq-event', onlyIds: qqHitIds }).then(function (rep) {
               if (rep && rep.queued) {
                 audit('SUB_QQ_RESULT', 'QQ 触发已排队（巡检正在跑）：结束后自动补跑这 ' + qqHitIds.length + ' 部',
-                  { group: ev.group_id });
+                  {});
                 return;
               }
               audit('SUB_QQ_RESULT', 'QQ 触发补集完成：检查 ' + (rep && rep.total || 0)
                 + ' 部，落盘 ' + (rep && rep.saved || 0) + '，新增 ' + (rep && rep.new || 0)
-                + '，失败 ' + (rep && rep.failed || 0), { group: ev.group_id });
+                + '，失败 ' + (rep && rep.failed || 0), {});
             }).catch(function (e) {
-              audit('SUB_QQ_ERR', 'QQ 触发补集失败：' + str(e && e.message || e).slice(0, 140), { group: ev.group_id });
+              audit('SUB_QQ_ERR', 'QQ 触发补集失败：' + str(e && e.message || e).slice(0, 140), {});
             });
           }, 0);
         }
@@ -9839,7 +10107,8 @@ function route(req, res, u, p) {
         jobs: jobsOut.slice(-50).reverse(),
         active: jobsOut.filter(function (j) { return j.state === 'pending'; }).length,
         done: jobsOut.filter(function (j) { return j.state === 'done'; }).length,
-        failed: jobsOut.filter(function (j) { return j.state === 'failed'; }).length
+        failed: jobsOut.filter(function (j) { return j.state === 'failed'; }).length,
+        superseded: jobsOut.filter(function (j) { return j.state === 'superseded'; }).length /* v0.31.36 */
       });
     }).catch(function (eJ) {
       return json(res, 502, { ok: false, error: String((eJ && eJ.message) || eJ) });
@@ -10593,8 +10862,8 @@ function route(req, res, u, p) {
         });
         var rs;
         if (jobs.length) {
-          rs = jobs.some(function (j) { return j.state === 'done'; }) ? 'done'
-            : (jobs.some(function (j) { return j.state === 'failed'; }) ? 'failed' : 'pending');
+          rs = jobs.some(function (j) { return j.state === 'done' || j.state === 'superseded'; }) ? 'done'
+            : (jobs.some(function (j) { return j.state === 'failed'; }) ? 'failed' : 'pending'); /* v0.31.36 superseded 按 done 展示 */
         } else {
           /* 没有中转任务：刚落盘 10 分钟内算「待提交」，更久就是停在临时盘没人搬 */
           rs = (Date.now() - Date.parse(str(latest.at))) < 10 * 60000 ? 'pending' : 'stalled';
@@ -10630,6 +10899,7 @@ function route(req, res, u, p) {
             landed: stgEpsNow.filter(function (e) { return colSet[e]; }).length,
             pending: recent.filter(function (jb) { return !jb.state || jb.state === 'pending'; }).length,
             failed: recent.filter(function (jb) { return jb.state === 'failed'; }).length,
+            superseded: recent.filter(function (jb) { return jb.state === 'superseded'; }).length, /* v0.31.36 */
             at: str(o.staging.at || ''), cleanAt: str(o.staging.cleanAt || '')
           };
         }
@@ -12315,6 +12585,14 @@ var bootTail = (bootInterrupted || bootRelayPending)
   ? ' ｜ 上次中断任务 ' + bootInterrupted + ' 个（不伪造结果，需重新提交）、待续中转 ' + bootRelayPending + ' 个'
     + (bootIntDetail ? '；本次被重启掐死：' + bootIntDetail : '')
   : '';
+/* v0.31.37：启动监听前先清洗 QQ 入箱存量，只留资源字段，不保留聊天正文/发送者/群号。 */
+try {
+  var bootInboxClean = napcatInboxTrim();
+  if (bootInboxClean && bootInboxClean.changed) {
+    audit('NAPCAT_PRIVACY_CLEAN', 'QQ 入箱已清洗：' + bootInboxClean.before + ' → ' + bootInboxClean.after
+      + ' 条，只保留链接/盘种/提取码/资源标题/时间', {});
+  }
+} catch (eInboxClean) {}
 audit('BOOT', '影契服务端启动 v' + VERSION + '，端口 ' + PORT + '，执行层 OpenList，认证 '
   + (adminToken() ? 'Bearer' : '关闭') + '，L3 ' + (l3On() ? '开启' : '关闭') + bootTail);
 if (bootIntList.length) {
@@ -12940,7 +13218,11 @@ function deployTick() {
       if (!oW.token) return;
       var eW;
       try { eW = Relay.createRelay(oW); } catch (eWErr) { return; }
-      eW.refresh(loadState().relayJobs || []).then(function (jsW) {
+      /* v0.31.36：先补抢占收尾（115 已确认但夸克还在搬的取消掉），再刷新任务池；
+       * mergeRelayRefresh 有 superseded 终态保护，旧快照不会把它复活。 */
+      qq115PreemptReconcile().catch(function () {}).then(function () {
+        return eW.refresh(loadState().relayJobs || []);
+      }).then(function (jsW) {
         return mutateState(function (stW) {
           stW.relayJobs = mergeRelayRefresh(stW.relayJobs, jsW);
           var rejW = absorbNoRapid(stW);

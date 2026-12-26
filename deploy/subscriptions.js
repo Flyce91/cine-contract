@@ -30,6 +30,8 @@ var VERSION = require('./version.json').product;
 /* v0.27.25：季号识别/偏移的唯一实现住在 searchlogic（与探盘共用一套） */
 var Logic = require('./searchlogic.js');
 var Prefilter = require('./prefilter.js');
+/* v0.31.36：夸克搬运中 QQ 115 并行抢占的纯判定层（只放行 QQ 的 115，其余照旧） */
+var Qq115Preempt = require('./qq115-preempt.js');
 /* v0.22.1：按用户明确规则——115 直存 / 磁力离线 / 阿里哈希匹配均不经过真实下载流量，
  * 不设任何转存数量上限（此前自创的 10/100 上限全部撤销）。
  * v0.22.6：用户从未定过「夸克 10 集上限」，此前的按集数拦截属实现误会，已删除。
@@ -970,6 +972,15 @@ function inspectOne(sub, deps) {
       if (n > 0) stgHold[n] = 1;
     });
   })();
+  /* v0.31.36：夸克搬运中的暂存集。仅 QQ 群 115 候选可绕过上面的 10 分钟保护期
+   * 并行转存（夸克不停作保险，115 确认落盘后 server 侧才取消夸克）；
+   * 非 QQ / 非 115 候选对这些集的判定与旧版完全一致。 */
+  var preemptEps = Qq115Preempt.preemptEpisodes(sub);
+  var preemptSet = {};
+  preemptEps.forEach(function (n) { preemptSet[n] = 1; });
+  function candidatePreempts(c) {
+    return preemptEps.length > 0 && Qq115Preempt.isQq115Candidate(c);
+  }
   /* v0.27.0（P0-1）：Libin 明确允许「这一次」下非 4K 的一次性豁免；本轮用完即清，不会长期生效。 */
   var allowNon4KOnce = sub.allowNon4KOnce === true;
   var wantFn = deps.parseEpisode || function (x) { return null; };
@@ -1115,7 +1126,7 @@ function inspectOne(sub, deps) {
   }
   sub.searchQueryMissingEpisodes = (Array.isArray(sub.missingEpisodes) ? sub.missingEpisodes : [])
     .filter(function (ep) { return !stgHold[Number(ep)]; });
-  var airFloorTargets = pendingAirFloors(sub, nowIso).filter(function (item) { return !stgHold[item.episode]; });
+  var airFloorTargets = pendingAirFloors(sub, nowIso).filter(function (item) { return !stgHold[item.episode] || preemptSet[item.episode]; }); /* v0.31.36：抢占集保留排播日期门，不因放行而绕过 */
   var airFloorByEpisode = Object.create(null), airMetrics = Object.create(null);
   airFloorTargets.forEach(function (item) {
     airFloorByEpisode[item.episode] = item;
@@ -1305,8 +1316,11 @@ function inspectOne(sub, deps) {
         if (!droppedSample) droppedSample = (String((c && (c.title || c.name)) || '?')) + ' → ' + u.slice(0, 24);
         return;
       }
-      var possibleEpisodes = sourceTargetEpisodes(range, canProbeNoEp, c,
-        restrictToMissingEpisodes ? episodeTargets : []);
+      /* v0.31.36：只有 QQ115 候选的目标集才包含夸克暂存集，其他候选仍被保护期挡住。 */
+      var candTargets = restrictToMissingEpisodes
+        ? (candidatePreempts(c) ? episodeTargets.concat(preemptEps.filter(function (n) { return episodeTargets.indexOf(n) < 0; })) : episodeTargets)
+        : [];
+      var possibleEpisodes = sourceTargetEpisodes(range, canProbeNoEp, c, candTargets);
       var eligibleEpisodes = [], airEligibleEpisodes = [], requiredManifestAirEpisodes = [];
       var evidence = candidateDateEvidence(c);
       var shareEvidence = candidateShareEvidence(c);
@@ -1447,7 +1461,7 @@ function inspectOne(sub, deps) {
       var preProbeTarget = [];
       (Array.isArray(sub.missingEpisodes) ? sub.missingEpisodes : []).forEach(function (n) {
         n = Number(n);
-        if (n > 0 && preProbeTarget.indexOf(n) < 0 && !stgHold[n]) preProbeTarget.push(n);
+        if (n > 0 && preProbeTarget.indexOf(n) < 0 && (!stgHold[n] || preemptSet[n])) preProbeTarget.push(n);
       });
       if (!preProbeTarget.length) {
         var ppStart = Number(sub.startEpisode) || 1;
@@ -1470,7 +1484,9 @@ function inspectOne(sub, deps) {
             if (!pr || !pr.ok || !deps.pickEpisodes || !deps.onlyNamesFor) return null;
             var scoped = probeScopedToTitle(pr, sub, str(c0 && (c0.title || c0.name)));
             scoped = filterProbeByAirDate(scoped, x.airEligibleEpisodes, x.k);
-            var probeTargets = restrictToMissingEpisodes ? x.eligibleEpisodes : preProbeTarget;
+            var probeTargets = restrictToMissingEpisodes ? x.eligibleEpisodes
+              : (candidatePreempts(c0) ? preProbeTarget
+                : preProbeTarget.filter(function (n) { return !stgHold[n]; })); /* v0.31.36：非 QQ115 预探盘不许挑暂存集 */
             if (!probeTargets.length) return null;
             var picked = deps.pickEpisodes(scoped, probeTargets, {
               season: Number(sub.season) || 0,
@@ -1748,7 +1764,7 @@ function inspectOne(sub, deps) {
               /* v0.27.68（Libin 口径）：临时盘里已有且还不满 10 分钟的集，先不动；
                * 满了 10 分钟还没搬进 115，就允许这里的候选顶上（候补资源）。
                * 保护期避免了「刚好在搬时又下一份」，10 分钟后又保证不会无限期干等。 */
-              if (stgHold[n]) continue;
+              if (stgHold[n] && !(candidatePreempts(c) && preemptSet[n])) continue; /* v0.31.36：QQ115 并行抢占放行 */
               if (capEp > 0 && n > capEp) { cutByCeil++; break; }   // 越过追更窗口，剩下的是历史/远期，不追
               tryEps.push(n);
             }
@@ -1761,7 +1777,7 @@ function inspectOne(sub, deps) {
             for (var np = pStart; pCeil > 0 && np <= pCeil; np++) {
               if (collected.indexOf(np) >= 0) continue;
               if (pending.indexOf(np) >= 0) continue;
-              if (stgHold[np]) continue;
+              if (stgHold[np] && !(candidatePreempts(c) && preemptSet[np])) continue; /* v0.31.36：整包试探同样只放行 QQ115 */
               if (restrictToMissingEpisodes && episodeTargets.length && x.eligibleEpisodes.indexOf(np) < 0) continue;
               tryEps.push(np);
             }
@@ -2062,6 +2078,15 @@ function inspectOne(sub, deps) {
               qqDirectPassed.push({ title: (c && (c.title || c.name)) || '', url: (c && c.url) || '',
                 episodes: eps.slice(), sizeBytes: (plan && plan.picks && plan.picks[0] && plan.picks[0].sizeBytes) || 0,
                 reason: 'QQ群 115 直存·文件名未标清晰度' });
+            }
+            /* v0.31.36：标记抢占动作，server 侧据此做 claim 去重、保护期复核与落盘后取消夸克。 */
+            var preemptHitEps = Qq115Preempt.bypassEpisodes(sub, c, eps);
+            if (preemptHitEps.length) {
+              action.qq115Preempt = true;
+              action.qq115PreemptEpisodes = preemptHitEps;
+              if (deps.audit) deps.audit('QQ115_PREEMPT_ALLOC',
+                'QQ 115 并行抢占：' + str(sub.title) + ' 第 ' + preemptHitEps.join('/') + ' 集夸克搬运中，'
+                + '绕过 10 分钟保护期并行转存 115（夸克不停，115 确认落盘后才取消）', { id: sub.id, episodes: preemptHitEps });
             }
             actions.push(action);
             if (deps.audit) {
