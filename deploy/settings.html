@@ -549,6 +549,64 @@ main{background:rgba(255,255,255,.72);border-color:rgba(148,163,184,.4);box-shad
   .sidebar{background:linear-gradient(90deg,#16233a,#0f1a2e)}
   main{background:transparent;border:0;box-shadow:none}
 }
+
+/* ===== v0.31.43 · 风格3 熔岩橙灰（用户选定）===== */
+:root{
+  --bg:#1d1f23; --surface:#26282e; --raised:#2e3038; --card:#26282e;
+  --accent:#e5a00d; --accent-hover:#f2b01e; --accent-press:#c98a08;
+  --gold:#e5a00d; --ok:#3fb97c;
+  --text:#f4f4f6; --muted:#b6b9c2; --soft:#d7d9df; --faint:#9aa0ac;
+  --border:#3a3d46; --border-soft:#4a4e59; --divider:#33363f;
+  --shadow:0 18px 45px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.35);
+}
+html{background:var(--bg)}
+body{background:linear-gradient(180deg,#23252b 0%,#1a1c20 100%);color:var(--text)}
+::selection{background:rgba(229,160,13,.35)}
+::-webkit-scrollbar-thumb{background:#4a4e59;border:2px solid var(--bg)}
+.sidebar{background:linear-gradient(180deg,#22242a 0%,#1b1d22 100%);border-color:#34373f;box-shadow:0 18px 42px rgba(0,0,0,.4)}
+.brand-copy strong{color:#f7f7f9}
+.brand-copy span{color:#e5a00d}
+.mark{background:linear-gradient(145deg,#f2b01e,#d9930a);color:#241a02;box-shadow:0 9px 22px rgba(229,160,13,.35)}
+.nav a{color:#a8adb9}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a.on{background:rgba(229,160,13,.14);color:#f5bc3a;box-shadow:inset 3px 0 0 #e5a00d}
+.nav a.on svg{color:#e5a00d}
+.side-card{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.09)}
+.side-card h4{color:#e5a00d}
+.dot-row{color:#c9ccd4}
+.side-foot{color:#7d828f}
+main{background:rgba(38,40,46,.55);border-color:#33363f;box-shadow:0 14px 38px rgba(0,0,0,.35)}
+.topbar{background:linear-gradient(180deg,rgba(35,37,43,.97),rgba(29,31,36,.92));border-bottom-color:#33363f}
+.search-box{background:#26282e;border-color:#3d404a;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.search-box:focus-within{border-color:#e5a00d;box-shadow:0 0 0 4px rgba(229,160,13,.18)}
+.primary,.btn,.gbprim{background:linear-gradient(180deg,#f2b01e,#dd980c);color:#241a02;border-color:#dd980c;box-shadow:0 10px 24px rgba(229,160,13,.28)}
+.seg{background:#2e3038;border-color:#3d404a}
+.seg button{color:#b6b9c2}
+.seg button.on{background:#e5a00d;color:#241a02;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.subcard{background:#26282e;border-color:#383b45;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.subcard:hover{border-color:#e5a00d;box-shadow:0 16px 36px rgba(0,0,0,.45)}
+.scposter{background:#1b1d22;box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.scposter .ph{color:#e5a00d}
+.sctitle,.scbig{color:#f7f7f9}
+.scyear,.scof{color:#a8adb9}
+.scbar{background:#383b45}
+.scbar i{background:linear-gradient(90deg,#e5a00d,#f5bc3a)}
+.scchip{color:#e8e9ed;border-color:#4a4e59;background:#2e3038}
+.scline{color:#c9ccd4}
+.scextra{background:#202228;border-color:#33363f}
+.scrow+.scrow{border-top-color:#33363f}
+.scrow .k{color:#9aa0ac}
+.work{background:#26282e;border-color:#383b45}
+.work-poster{background:#1b1d22}
+.chip{background:#2e3038;color:#e8e9ed}
+.fchip{color:#b6b9c2;border-color:#4a4e59}
+.fchip.on{background:#e5a00d;border-color:#e5a00d;color:#241a02}
+input,select,textarea{background:#202228;color:var(--text);border-color:#3d404a}
+a{color:#f5bc3a}
+@media(max-width:760px){
+  .sidebar{background:linear-gradient(90deg,#22242a,#1b1d22)}
+  main{background:transparent;border:0;box-shadow:none}
+}
 </style>
 </head>
 <body>
