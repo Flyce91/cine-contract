@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f2ede3">
 <title>影契 · 服务端控制台</title>
 <style>
 :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
@@ -41,6 +42,33 @@ input,select{background:#0d1117;color:var(--fg);border:1px solid var(--line);bor
 pre{background:#010409;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:260px;overflow:auto;font:11.5px/1.65 ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all}
 .res{margin-top:12px}
 .badge{font-size:11px;color:var(--dim)}
+
+/* v0.31.39 · 与主界面统一的暖纸朱砂主题 */
+:root{--bg:#f2ede3;--card:#fffdf8;--line:#e0d4c1;--fg:#241f1a;--dim:#756a5e;--ok:#2f7d5b;--warn:#9a6700;--bad:#b42318;--acc:#b63a2e}
+body{background:radial-gradient(820px 480px at 88% -8%,rgba(182,58,46,.10),transparent 62%),linear-gradient(180deg,#f6f1e7,#efe8da);color:var(--fg);font-family:"PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:1120px;padding:38px 24px 76px}
+h1{font-family:"Songti SC","STSong","Noto Serif SC",serif;font-size:30px;font-weight:600;letter-spacing:.06em}
+h1::after{content:"";display:block;width:42px;height:2px;background:#a87b35;margin-top:10px}
+.card{background:rgba(255,253,248,.88);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 12px 32px rgba(83,61,38,.07)}
+.card h2{color:#a87b35;letter-spacing:.14em}
+.kv{border-bottom:1px dashed #e7ddcf}
+.p-ok{background:rgba(47,125,91,.12)}
+.p-warn{background:rgba(154,103,0,.12)}
+.p-bad{background:rgba(180,35,24,.10)}
+.p-acc{background:rgba(182,58,46,.10)}
+th,td{border-bottom-color:var(--line)}
+td code{background:#f1e8d8;color:#5d4c35}
+.notice{background:rgba(154,103,0,.08);border-color:rgba(154,103,0,.32);color:#7a5200;border-radius:14px}
+.hl{background:rgba(182,58,46,.06);border-color:rgba(182,58,46,.26);border-radius:14px}
+button{background:#fff;color:var(--fg);border-color:#d8cbb8;border-radius:999px;padding:7px 15px}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff8ec}
+button.primary:hover{background:#9f2f25;color:#fff8ec}
+input,select{background:#fff;color:var(--fg);border-color:#d8cbb8;border-radius:10px;padding:8px 11px}
+input:focus,select:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 4px rgba(182,58,46,.10)}
+pre{background:#fbf7ef;border-color:var(--line);border-radius:14px;color:#5d5348}
+@media(max-width:700px){.wrap{padding:26px 14px 56px}h1{font-size:25px}.card{border-radius:15px;padding:17px}}
+
 </style>
 </head>
 <body>
